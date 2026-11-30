@@ -16,6 +16,7 @@ as UTF-8 strings.
 | `cwd` | working directory for the child |
 | `env` | the child's complete environment; omit it to inherit, spread `process.env` into it to extend |
 | `stdio: "inherit"` | share the parent's stdout/stderr instead of capturing |
+| `detached` | start the child in its own process group/session, so a negative pid can kill the whole tree |
 | `encoding` | accepted and ignored (output is always decoded as UTF-8) |
 
 `env` follows Node's replace semantics: a present object *is* the environment,
@@ -26,16 +27,20 @@ self-hosted compiler runs this same code.
 
 The asynchronous forms are implemented too:
 
-- `spawn(command, args[, options])` returns a `ChildProcess` whose
-  `stdout`/`stderr` are `Readable` streams and which emits `exit`/`close`/`error`;
+- `spawn(command, args[, options])` returns a `ChildProcess` whose `pid` is the
+  real child id, whose `stdout`/`stderr` are `Readable` streams delivering
+  `Buffer` chunks, and which emits `exit`/`close`/`error`;
 - `execFile(file, args[, options], callback)` runs without a shell and calls
   `callback(error, stdout)`;
 - `execSync(command[, options])` runs through the platform shell (`cmd /c` on
   Windows, `/bin/sh -c` elsewhere) and returns the captured stdout string.
 
 They accept the same `cwd`/`env` options as `spawnSync`; `stdio` additionally
-accepts `"ignore"` (discard the child's stdout/stderr). The capture runs on the
-async I/O pool, so a pending `spawn`/`execFile` does not stall the reactor.
+accepts `"ignore"` (discard the child's stdout/stderr) and `detached` starts a
+new process group (POSIX `setsid`, Windows `DETACHED_PROCESS`). The process is
+launched before `spawn` returns, so `child.pid` is available synchronously;
+capturing its output still runs on the async I/O pool, so a pending
+`spawn`/`execFile` does not stall the reactor.
 
 The synchronous path lives in `child_process.c`; the asynchronous worker is
 platform-split (`spawn_win.c` / `spawn_posix.c`, selected by the extension's
@@ -52,7 +57,7 @@ const result = spawnSync("clang", ["--version"], { encoding: "utf8" });
 console.log(result.status, result.stdout.split("\n")[0]);
 
 const child = spawn("clang", ["--version"]);
-child.stdout.on("data", (chunk: string) => console.log(chunk));
+child.stdout.on("data", (chunk: Buffer) => console.log(chunk.toString()));
 
 execFile("clang", ["--version"], (error: unknown, stdout: string) => console.log(stdout));
 

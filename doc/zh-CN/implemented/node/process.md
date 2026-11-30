@@ -25,6 +25,7 @@
 | `process.uptime()` | 进程运行时间（秒） |
 | `process.hrtime()` | `[秒, 纳秒]` 数组 |
 | `process.getuid()` | 用户 ID（Windows 返回 0） |
+| `process.kill(pid[, signal])` | 发送信号（默认 `SIGTERM`）；负 pid 作用于进程组，信号 `0` 只检查进程是否存在 |
 | `process.on` / `once` / `addListener` / `prependListener` | 注册事件监听器 |
 | `process.off` / `removeListener` / `removeAllListeners` | 移除监听器 |
 | `process.emit(event, ...args)` | 手动触发事件 |

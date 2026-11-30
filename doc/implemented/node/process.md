@@ -26,6 +26,7 @@ destructure `{ env }`.
 | `process.uptime()` | process uptime (seconds) |
 | `process.hrtime()` | `[seconds, nanoseconds]` array |
 | `process.getuid()` | user ID (returns 0 on Windows) |
+| `process.kill(pid[, signal])` | send a signal (`SIGTERM` by default); a negative pid targets a process group, and signal `0` only checks existence |
 | `process.on` / `once` / `addListener` / `prependListener` | register an event listener |
 | `process.off` / `removeListener` / `removeAllListeners` | remove listeners |
 | `process.emit(event, ...args)` | fire an event by hand |

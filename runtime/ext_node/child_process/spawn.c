@@ -16,6 +16,7 @@
 
 xt_value xt_stream_deliver(xt_value stream, xt_value chunk);
 xt_value xt_stream_new_readable(void);
+xt_value xt_node_buffer_new(const unsigned char *data, uint32_t length);
 xt_value xt_child_process_spawn_sync(int32_t argc, xt_value *argv);
 static xt_value xt_child_process_proto(void);
 
@@ -31,6 +32,8 @@ static spawn_job *spawn_job_new(const char *command, xt_value args, xt_value opt
   if (XT_IS_OBJECT(options)) {
     xt_value cwd = xt_object_get_cstr(options, "cwd");
     if (XT_IS_STRING(cwd)) job->cwd = spawn_join_string(xt_string_data(cwd));
+    xt_value detached = xt_object_get_cstr(options, "detached");
+    if (xt_truthy(detached)) job->detached = 1;
     xt_value stdio = xt_object_get_cstr(options, "stdio");
     if (XT_IS_STRING(stdio)) {
       const char *mode = xt_string_data(stdio);
@@ -75,6 +78,7 @@ void spawn_job_complete(xt_async_job *base) {
     xt_value error = xt_object_new();
     xt_node_set(error, "message", xt_string_from_cstr(job->failed_message ? job->failed_message : "spawn failed"));
     xt_node_emit1(child, "error", error);
+    xt_node_emit0(child, "close");
     return;
   }
 
@@ -89,8 +93,13 @@ void spawn_job_complete(xt_async_job *base) {
     return;
   }
 
-  xt_value out = xt_string_new(job->stdout_data ? job->stdout_data : "", job->stdout_length);
-  xt_value err = xt_string_new(job->stderr_data ? job->stderr_data : "", job->stderr_length);
+  /* Node delivers `Buffer` chunks: consumers such as pi's TextDecoder read
+   * `chunk.length` and `chunk[i]` as bytes. A string chunk made every decoded
+   * byte NUL (UTF-16 code units are not numbers). */
+  xt_value out = xt_node_buffer_new((const unsigned char *)(job->stdout_data ? job->stdout_data : ""),
+                                    (uint32_t)job->stdout_length);
+  xt_value err = xt_node_buffer_new((const unsigned char *)(job->stderr_data ? job->stderr_data : ""),
+                                    (uint32_t)job->stderr_length);
   if (job->stdout_length > 0) xt_stream_deliver(stdout_stream, out);
   if (job->stderr_length > 0) xt_stream_deliver(stderr_stream, err);
   xt_node_emit1(child, "exit", xt_number((double)job->exit_code));
@@ -136,9 +145,14 @@ xt_value xt_child_process_spawn(int32_t argc, xt_value *argv) {
   spawn_job *job = spawn_job_new(command, args, options);
   if (!job) return XT_UNDEFINED;
 
+  /* Launch before returning so the ChildProcess carries its real pid, which
+   * pi uses to track and kill timed-out/aborted process trees. */
+  spawn_job_launch(job);
+
   xt_value stdout_stream = xt_stream_new_readable();
   xt_value stderr_stream = xt_stream_new_readable();
   xt_value child = xt_child_process_new(stdout_stream, stderr_stream);
+  if (job->pid > 0) xt_node_set(child, "pid", xt_number((double)job->pid));
   job->base.roots[0] = child;
   job->base.roots[1] = stdout_stream;
   job->base.roots[2] = stderr_stream;
@@ -157,6 +171,7 @@ xt_value xt_child_process_exec_file(int32_t argc, xt_value *argv) {
 
   spawn_job *job = spawn_job_new(file, args, options);
   if (!job) return XT_UNDEFINED;
+  spawn_job_launch(job);
   job->exec_file = 1;
   job->base.roots[3] = callback;
   xt_async_submit(&job->base);

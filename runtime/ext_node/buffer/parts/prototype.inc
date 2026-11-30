@@ -63,3 +63,8 @@ uint32_t xt_node_buffer_length(xt_value value) { return xt_buffer_length(value);
 void xt_node_buffer_set(xt_value value, uint32_t index, unsigned char byte) {
   xt_buffer_put(value, index, byte);
 }
+
+/* Cross-module helper used by fs streams and child_process to hand out Buffer chunks. */
+xt_value xt_node_buffer_new(const unsigned char *data, uint32_t length) {
+  return xt_buffer_new(length, data);
+}

@@ -27,6 +27,8 @@ readFile("package.json", "utf8", (error, text) => {
 | 导入函数 | 运行时符号 | 说明 |
 | --- | --- | --- |
 | `readFileSync(path[, options])` | `xt_node_read_text_file` | 同步读取文件，返回字符串；支持编码选项 |
+| `createReadStream(path[, options])` | `xt_node_create_read_stream` | 分块读取流：可异步迭代、支持 `on("data")` / `pipe`、`encoding` / `start` / `end` / `highWaterMark` / `autoClose` |
+| `createWriteStream(path[, options])` | `xt_node_create_write_stream` | 分块写入流：`write` / `end` / `destroy`，触发 `open` / `error` / `finish` / `close`，支持 `flags` / `mode` |
 | `readTextFile(path)` | `xt_node_read_text_file` | `readFileSync` 的别名（同一符号） |
 | `writeFileSync(path, data[, options])` | `xt_node_write_file` | 覆盖写入；接受字符串或 `Buffer` |
 | `appendFileSync(path, data[, options])` | `xt_node_append_file` | 追加写入；接受字符串或 `Buffer` |
@@ -74,6 +76,17 @@ readFile("package.json", "utf8", (error, text) => {
 | `unwatchFile(filename[, listener])` | `xt_node_unwatch_file` | 停止监听 |
 | `constants` | `xt_fs_constants` | `F_OK` / `R_OK` / `W_OK` / `X_OK`、`COPYFILE_*`、`O_*`、`S_IF*`（宿主值） |
 | `promises` | `xt_fs_promises` | `fs/promises` 门面（见 [`fs/promises`](./fs-promises.md)） |
+
+
+## 流
+
+`createReadStream` 与 `createWriteStream` 返回由宿主文件系统支撑的 node stream 对象。xbintsc 没有面向流的异步 I/O 循环，因此读写会随着流的消费同步进行：
+
+- 读取流每次读取 `highWaterMark` 字节（默认 64 KiB）。它可用于 `for await`、异步生成器中的 `yield*`、`.on("data")`、`.pipe(destination)` 以及 `stream/promises` 的 `pipeline`。传入 `{ encoding: "utf8" }` 时产出字符串，否则产出 `Buffer`。
+- 写入流在第一次 `write()` / `end()` 时打开路径，立即写入每个分块，并触发 `open`、`error`、`finish`、`close` 事件。
+- 对象保留 `stream/promises` 的 `pipeline` 用来识别描述符的 `_path` / `_kind` 属性。
+
+没有背压，也没有异步 flush：慢消费者不会暂停生产者，`createReadStream({ signal })` 会忽略信号。大文件仍受 `highWaterMark` 限制，但两次分块之间会阻塞线程。
 
 ## 编码支持
 

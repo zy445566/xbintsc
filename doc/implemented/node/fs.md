@@ -31,6 +31,8 @@ readFile("package.json", "utf8", (error, text) => {
 | --- | --- | --- |
 | `readFileSync(path[, options])` | `xt_node_read_text_file` | synchronously read a file, returns a string; supports encoding options |
 | `readTextFile(path)` | `xt_node_read_text_file` | alias of `readFileSync` (same symbol) |
+| `createReadStream(path[, options])` | `xt_node_create_read_stream` | chunked read stream: async-iterable, `on("data")` / `pipe`, `encoding` / `start` / `end` / `highWaterMark` / `autoClose` |
+| `createWriteStream(path[, options])` | `xt_node_create_write_stream` | chunked write stream: `write` / `end` / `destroy`, `open` / `error` / `finish` / `close` events, `flags` / `mode` |
 | `writeFileSync(path, data[, options])` | `xt_node_write_file` | overwrite write; accepts a string or a `Buffer` |
 | `appendFileSync(path, data[, options])` | `xt_node_append_file` | append write; accepts a string or a `Buffer` |
 | `existsSync(path)` | `xt_node_exists` | whether it exists, returns a boolean |
@@ -77,6 +79,27 @@ readFile("package.json", "utf8", (error, text) => {
 | `unwatchFile(filename[, listener])` | `xt_node_unwatch_file` | stop watching |
 | `constants` | `xt_fs_constants` | `F_OK` / `R_OK` / `W_OK` / `X_OK`, `COPYFILE_*`, `O_*`, `S_IF*` (host values) |
 | `promises` | `xt_fs_promises` | the `fs/promises` facade (see [`fs/promises`](./fs-promises.md)) |
+
+
+## Streams
+
+`createReadStream` and `createWriteStream` return node-stream objects backed by
+the host filesystem. xbintsc has no asynchronous I/O loop for streams, so reads
+and writes happen synchronously as the stream is consumed:
+
+- A read stream reads `highWaterMark` bytes (default 64 KiB) at a time. It works
+  with `for await`, `yield*` (inside an async generator), `.on("data")`,
+  `.pipe(destination)` and `stream/promises`'s `pipeline`. Passing
+  `{ encoding: "utf8" }` yields strings, otherwise chunks are `Buffer`s.
+- A write stream opens its path on the first `write()` / `end()`, writes each
+  chunk immediately, and emits `open`, `error`, `finish` and `close`.
+- The objects keep the `_path` / `_kind` properties the `stream/promises`
+  `pipeline` uses to drain descriptor-shaped sources and destinations.
+
+There is no backpressure or asynchronous flush: a slow reader does not pause the
+producer, and `createReadStream({ signal })` ignores the signal. For large files
+that is still bounded by `highWaterMark`, but reading blocks the thread between
+chunks.
 
 ## Encoding support
 

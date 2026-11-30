@@ -10,7 +10,7 @@
 
 Promise 导出：`readFile`、`writeFile`、`appendFile`、`mkdir`、`readdir`、`rm`、`unlink`、`rmdir`、`rename`、`copyFile`、`cp`、`realpath`、`stat`、`lstat`、`statfs`、`access`、`open`、`chmod`、`lchmod`、`chown`、`lchown`、`truncate`、`utimes`、`lutimes`、`link`、`symlink`、`readlink`、`mkdtemp`、`opendir`、`glob`、`watch`。
 
-`open(...)` 解析为 **`FileHandle`**，带有：`read`、`write`、`readFile`、`writeFile`、`appendFile`、`close`、`stat`、`truncate`、`chmod`、`chown`、`utimes`、`sync`、`datasync`。这些方法同样会 offload；`read(buffer, …)` 会在 worker 完成后填充调用方的 `Buffer`。
+`open(...)` 解析为 **`FileHandle`**，带有：`read`、`write`、`readFile`、`writeFile`、`appendFile`、`close`、`stat`、`truncate`、`chmod`、`chown`、`utimes`、`sync`、`datasync`、`createReadStream`。这些方法同样会 offload；`read(buffer, …)` 会在 worker 完成后填充调用方的 `Buffer`。`createReadStream([options])` 是例外：它返回同步的、可异步迭代的 `Buffer` 分块流（支持 `start`、`end`、`highWaterMark`、`encoding`、`autoClose`），因此 `for await` 与 `yield*` 无需在分块之间等待 I/O。
 
 ```ts
 import { readFile, writeFile, open } from "fs/promises";

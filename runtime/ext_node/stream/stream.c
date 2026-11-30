@@ -30,6 +30,13 @@ static xt_value xt_stream_new(xt_stream_kind kind) {
 /* A fresh Readable stream for a host producer (e.g. child_process spawn). */
 xt_value xt_stream_new_readable(void) { return xt_stream_new(XT_STREAM_READABLE); }
 
+/* A fresh Writable stream for a host consumer (e.g. fs.createWriteStream). */
+xt_value xt_stream_new_writable(void) { return xt_stream_new(XT_STREAM_WRITABLE); }
+
+/* The node-stream prototype, for extensions that build a stream object and
+ * then attach their own backing hooks (fs file streams). */
+xt_value xt_node_stream_proto(void) { return xt_stream_proto(); }
+
 static int xt_stream_kind_of(xt_value stream) {
   return (int)xt_to_number(xt_object_get_cstr(stream, "__kind"));
 }

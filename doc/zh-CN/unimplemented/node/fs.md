@@ -7,7 +7,6 @@
 | 未实现 API | 类别 |
 | --- | --- |
 | `readFile` / `writeFile` / `appendFile` / `open` / `close` / `read` / `write` / `stat` / … | 回调式异步文件操作（`fs/promises` 提供 Promise 形式） |
-| `createReadStream` / `createWriteStream` | 流式读写 |
 | `watch` / `watchFile` | **真正的**文件监听：函数存在但返回对象从不触发（无 inotify/kqueue 后端） |
 | `openAsBlob`、`statfs` 回调形式、`rmdir` 的 `maxRetries` / `retryDelay` | 需异步重试的杂项选项 |
 | `glob` 的 `exclude` / `follow`、`cp` 的 `filter` | 选项回调 |
@@ -18,6 +17,7 @@
 - 未实现 `utf16le` / `ucs2` 解码（按文本返回字节）。
 - `watch` / `watchFile` / `unwatchFile` 返回 API 形态的发射器对象，`.close()` / `.on()` 方法存在但**不会触发**事件。
 - `Dir.read(cb)` / `Dir.close(cb)` 会**同步**完成（回调立即被调用）；`FileHandle` 方法现在返回真正的 Promise。
+- `createReadStream` / `createWriteStream` 是同步的、按分块处理的流：没有背压，没有异步 flush，`createReadStream({ signal })` 会被忽略。它们可用于 `for await`、`yield*`、`.on("data")`、`.pipe` 与 `pipeline`，但分块之间会阻塞线程。
 - `mkdtempSync` 总是向前缀追加 6 个随机字符（不要求以 `XXXXXX` 结尾）。
 - `globSync` 支持 `*`、`?`、`[...]`、`**`，但不支持 `exclude` 回调与 `follow`；`**` 不跟随符号链接（与 Node 默认一致）。
 - `cpSync` 的符号链接处理在常见场景下与 Node 一致，但不支持 `verbatimSymlinks`。

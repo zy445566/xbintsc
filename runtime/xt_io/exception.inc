@@ -255,6 +255,15 @@ static void __cdecl xt_noop_invalid_parameter_handler(const wchar_t *expression,
 }
 #endif
 
+#if defined(_WIN32)
+static UINT xt_console_saved_input_cp;
+static int xt_console_input_cp_saved = 0;
+
+static void xt_console_restore_input_cp(void) {
+  if (xt_console_input_cp_saved) SetConsoleCP(xt_console_saved_input_cp);
+}
+#endif
+
 void xt_set_program_args(int32_t argc, char **argv) {
 #if defined(_WIN32)
   /* Keep stdout/stderr in binary mode so `\n` is not translated to `\r\n`,
@@ -277,6 +286,24 @@ void xt_set_program_args(int32_t argc, char **argv) {
     if (console_err != NULL && console_err != INVALID_HANDLE_VALUE &&
         GetConsoleMode(console_err, &console_mode)) {
       SetConsoleMode(console_err, console_mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+    }
+  }
+  /* stdin is read as bytes and decoded as UTF-8; a console encodes typed
+   * characters with its input code page (936/GBK on a Chinese system), so
+   * Chinese input arrives as GBK. Select UTF-8 for the console input while the
+   * program runs, matching `chcp 65001`; restore the previous code page on
+   * exit. */
+  {
+    HANDLE console_in = GetStdHandle(STD_INPUT_HANDLE);
+    DWORD input_mode;
+    if (console_in != NULL && console_in != INVALID_HANDLE_VALUE &&
+        GetConsoleMode(console_in, &input_mode)) {
+      if (!xt_console_input_cp_saved) {
+        xt_console_saved_input_cp = GetConsoleCP();
+        xt_console_input_cp_saved = 1;
+        atexit(xt_console_restore_input_cp);
+      }
+      SetConsoleCP(CP_UTF8);
     }
   }
   WSADATA wsaData;

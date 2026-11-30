@@ -75,6 +75,10 @@ Windows 上写入控制台句柄时，`write()` 会把 UTF-8 文本转成 UTF-16
 完成后回到主线程把字节解码成字符串，以不超过 4096 字节的块通过 `data` 事件发出。
 输入结束先发 `end`，再发 `close`。
 
+在 Windows 上，stdin 是控制台时，程序运行期间会把控制台输入代码页切换为 UTF-8，
+退出时恢复原来的代码页；因此输入的中文会以 UTF-8 字节到达并正确解码。管道输入不受
+影响。
+
 raw 模式在 Windows 上打开 `ENABLE_VIRTUAL_TERMINAL_INPUT`，在 POSIX 上使用
 `termios` raw 模式，这样 TUI 每次按键就能收到转义序列，而不是按行缓冲的文本。
 `atexit` 处理器会恢复原来的模式，因此程序即使没有调用 `setRawMode(false)` 退出，

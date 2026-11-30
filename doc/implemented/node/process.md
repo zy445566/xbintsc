@@ -80,6 +80,11 @@ cannot watch a console or a pipe on Windows), and its completion — which runs 
 the main thread — decodes the bytes and emits `data` with a string chunk of at
 most 4096 bytes. End of input emits `end` and then `close`.
 
+On Windows, a program whose stdin is a console switches the console input code
+page to UTF-8 for its lifetime (the previous page is restored on exit), so typed
+CJK characters arrive as UTF-8 bytes and decode correctly. Piped stdin is
+unaffected.
+
 Raw mode flips the console into `ENABLE_VIRTUAL_TERMINAL_INPUT` (Windows) or a
 `termios` raw mode (POSIX) so a TUI receives escape sequences per keystroke
 instead of line-buffered text. An `atexit` handler restores the previous mode, so

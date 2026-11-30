@@ -36,6 +36,20 @@ describeE2E("end-to-end compilation (process streams)", (harness) => {
     expect(status).toBe(3);
   });
 
+  it("calls the process.stdout.write callback once the chunk is written", () => {
+    const source = `
+      const order: string[] = [];
+      const returned = process.stdout.write("chunk", () => order.push("callback"));
+      order.push("sync:" + returned);
+      setTimeout(() => console.log(order.join(",")), 10);
+    `;
+    const { stdout, status } = runProgramFull(source, { extensions: true });
+    // The chunk goes out before the callback, as in Node; the callback itself
+    // is asynchronous, so `sync` runs first.
+    expect(stdout.trimEnd()).toBe("chunksync:true,callback");
+    expect(status).toBe(0);
+  });
+
   it("models process.stdout and process.stdin as streams", () => {
     const source = `
       const stdout: any = process.stdout;

@@ -177,28 +177,35 @@ static void close_capture_pipe(CapturePipe *pipe) {
   pipe->capacity = 0;
 }
 
-void spawn_job_run(xt_async_job *base) {
-  spawn_job *job = (spawn_job *)base;
+/* -- launch (main thread) -------------------------------------------------- */
+
+int spawn_job_launch(spawn_job *job) {
+  job->process_handle = NULL;
+  job->out_read = NULL;
+  job->err_read = NULL;
+  job->pid = 0;
+  job->launched = 0;
+
   STARTUPINFOA startup;
   PROCESS_INFORMATION process;
   ZeroMemory(&startup, sizeof(startup));
   ZeroMemory(&process, sizeof(process));
   startup.cb = sizeof(startup);
+  DWORD creation_flags = job->detached ? DETACHED_PROCESS : 0;
 
   if (job->stdio_inherit) {
-    BOOL created = CreateProcessA(NULL, job->command_line, NULL, NULL, TRUE, 0, job->env_block, job->cwd, &startup, &process);
+    BOOL created =
+        CreateProcessA(NULL, job->command_line, NULL, NULL, TRUE, creation_flags, job->env_block, job->cwd, &startup, &process);
     if (!created) {
       job->failed = 1;
       job->failed_message = "failed to start process";
-      return;
+      return 0;
     }
-    WaitForSingleObject(process.hProcess, INFINITE);
-    DWORD exit_code = 0;
-    GetExitCodeProcess(process.hProcess, &exit_code);
     CloseHandle(process.hThread);
-    CloseHandle(process.hProcess);
-    job->exit_code = (int)exit_code;
-    return;
+    job->process_handle = process.hProcess;
+    job->pid = (long long)process.dwProcessId;
+    job->launched = 1;
+    return 1;
   }
 
   CapturePipe out_pipe;
@@ -207,34 +214,29 @@ void spawn_job_run(xt_async_job *base) {
   ZeroMemory(&err_pipe, sizeof(err_pipe));
   HANDLE out_write = NULL;
   HANDLE err_write = NULL;
-  if (job->stdio_ignore) {
-    out_pipe.read = NULL;
-    err_pipe.read = NULL;
-    out_write = NULL;
-    err_write = NULL;
-  } else if (!create_capture_pipe(&out_pipe, &out_write) || !create_capture_pipe(&err_pipe, &err_write)) {
-    if (out_write != NULL) CloseHandle(out_write);
-    if (err_write != NULL) CloseHandle(err_write);
-    close_capture_pipe(&out_pipe);
-    close_capture_pipe(&err_pipe);
-    job->failed = 1;
-    job->failed_message = "could not create pipes";
-    return;
-  }
-
-  if (job->stdio_ignore) {
-    startup.dwFlags = STARTF_USESTDHANDLES;
-    startup.hStdInput = NULL;
-    startup.hStdOutput = NULL;
-    startup.hStdError = NULL;
-  } else {
+  if (!job->stdio_ignore) {
+    if (!create_capture_pipe(&out_pipe, &out_write) || !create_capture_pipe(&err_pipe, &err_write)) {
+      if (out_write != NULL) CloseHandle(out_write);
+      if (err_write != NULL) CloseHandle(err_write);
+      close_capture_pipe(&out_pipe);
+      close_capture_pipe(&err_pipe);
+      job->failed = 1;
+      job->failed_message = "could not create pipes";
+      return 0;
+    }
     startup.dwFlags = STARTF_USESTDHANDLES;
     startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
     startup.hStdOutput = out_write;
     startup.hStdError = err_write;
+  } else {
+    startup.dwFlags = STARTF_USESTDHANDLES;
+    startup.hStdInput = NULL;
+    startup.hStdOutput = NULL;
+    startup.hStdError = NULL;
   }
 
-  BOOL created = CreateProcessA(NULL, job->command_line, NULL, NULL, TRUE, 0, job->env_block, job->cwd, &startup, &process);
+  BOOL created =
+      CreateProcessA(NULL, job->command_line, NULL, NULL, TRUE, creation_flags, job->env_block, job->cwd, &startup, &process);
   if (out_write != NULL) CloseHandle(out_write);
   if (err_write != NULL) CloseHandle(err_write);
   if (!created) {
@@ -242,35 +244,72 @@ void spawn_job_run(xt_async_job *base) {
     close_capture_pipe(&err_pipe);
     job->failed = 1;
     job->failed_message = "failed to start process";
-    return;
+    return 0;
   }
 
   CloseHandle(process.hThread);
-  HANDLE threads[2] = {NULL, NULL};
+  job->process_handle = process.hProcess;
+  job->pid = (long long)process.dwProcessId;
   if (!job->stdio_ignore) {
-    threads[0] = CreateThread(NULL, 0, capture_thread, &out_pipe, 0, NULL);
-    threads[1] = CreateThread(NULL, 0, capture_thread, &err_pipe, 0, NULL);
-    for (int i = 0; i < 2; i++) {
-      if (threads[i] != NULL) WaitForSingleObject(threads[i], INFINITE);
-    }
+    job->out_read = out_pipe.read;
+    job->err_read = err_pipe.read;
+    out_pipe.read = NULL;
+    err_pipe.read = NULL;
   }
-  WaitForSingleObject(process.hProcess, INFINITE);
+  close_capture_pipe(&out_pipe);
+  close_capture_pipe(&err_pipe);
+  job->launched = 1;
+  return 1;
+}
+
+/* -- capture (worker thread) ----------------------------------------------- */
+
+void spawn_job_run(xt_async_job *base) {
+  spawn_job *job = (spawn_job *)base;
+  if (!job->launched) return;
+  HANDLE process = (HANDLE)job->process_handle;
+
+  if (job->stdio_inherit || job->stdio_ignore) {
+    WaitForSingleObject(process, INFINITE);
+    DWORD exit_code = 0;
+    GetExitCodeProcess(process, &exit_code);
+    CloseHandle(process);
+    job->process_handle = NULL;
+    job->exit_code = (int)exit_code;
+    return;
+  }
+
+  CapturePipe out_pipe;
+  CapturePipe err_pipe;
+  ZeroMemory(&out_pipe, sizeof(out_pipe));
+  ZeroMemory(&err_pipe, sizeof(err_pipe));
+  out_pipe.read = (HANDLE)job->out_read;
+  err_pipe.read = (HANDLE)job->err_read;
+  job->out_read = NULL;
+  job->err_read = NULL;
+
+  HANDLE threads[2] = {NULL, NULL};
+  threads[0] = CreateThread(NULL, 0, capture_thread, &out_pipe, 0, NULL);
+  threads[1] = CreateThread(NULL, 0, capture_thread, &err_pipe, 0, NULL);
+  WaitForSingleObject(process, INFINITE);
   DWORD exit_code = 0;
-  GetExitCodeProcess(process.hProcess, &exit_code);
-  CloseHandle(process.hProcess);
+  GetExitCodeProcess(process, &exit_code);
+  CloseHandle(process);
+  job->process_handle = NULL;
+  for (int i = 0; i < 2; i++) {
+    if (threads[i] != NULL) WaitForSingleObject(threads[i], INFINITE);
+  }
   for (int i = 0; i < 2; i++) {
     if (threads[i] != NULL) CloseHandle(threads[i]);
   }
 
   job->exit_code = (int)exit_code;
-  if (!job->stdio_ignore) {
-    job->stdout_data = out_pipe.data;
-    job->stdout_length = out_pipe.length;
-    out_pipe.data = NULL;
-    job->stderr_data = err_pipe.data;
-    job->stderr_length = err_pipe.length;
-    err_pipe.data = NULL;
-  }
+  job->stdout_data = out_pipe.data;
+  job->stdout_length = out_pipe.length;
+  out_pipe.data = NULL;
+  job->stderr_data = err_pipe.data;
+  job->stderr_length = err_pipe.length;
+  err_pipe.data = NULL;
   close_capture_pipe(&out_pipe);
   close_capture_pipe(&err_pipe);
 }

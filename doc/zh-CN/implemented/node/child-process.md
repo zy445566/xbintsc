@@ -15,6 +15,7 @@ stdout/stderr 会作为 UTF-8 字符串捕获。
 | `cwd` | 子进程的工作目录 |
 | `env` | 子进程的完整环境变量；不传则继承父进程，想扩展就展开 `process.env` |
 | `stdio: "inherit"` | 共用父进程的 stdout/stderr，而不是捕获 |
+| `detached` | 让子进程进入独立进程组/会话，便于用负 pid 杀掉整棵进程树 |
 | `encoding` | 接受但忽略（输出始终按 UTF-8 解码） |
 
 `env` 遵循 Node 的替换语义：传了对象，它就是子进程的完整环境，调用方没列出的
@@ -24,16 +25,19 @@ stdout/stderr 会作为 UTF-8 字符串捕获。
 
 异步形式也已实现：
 
-- `spawn(command, args[, options])` 返回一个 `ChildProcess`，其
-  `stdout`/`stderr` 是 `Readable` 流，并会发出 `exit`/`close`/`error` 事件；
+- `spawn(command, args[, options])` 返回一个 `ChildProcess`，其 `pid` 是真实的
+  子进程 ID，`stdout`/`stderr` 是 `Readable` 流并以 `Buffer` 分块交付，同时会
+  发出 `exit`/`close`/`error` 事件；
 - `execFile(file, args[, options], callback)` 不经 shell 直接运行，回调
   `callback(error, stdout)`；
 - `execSync(command[, options])` 通过平台 shell（Windows 为 `cmd /c`，其余为
   `/bin/sh -c`）运行并返回捕获到的 stdout 字符串。
 
 它们接受与 `spawnSync` 相同的 `cwd`/`env` 选项；`stdio` 额外支持
-`"ignore"`（丢弃子进程的 stdout/stderr）。捕获在异步 I/O 线程池上执行，因此
-挂起的 `spawn`/`execFile` 不会阻塞 reactor。
+`"ignore"`（丢弃子进程的 stdout/stderr），`detached` 会创建新的进程组（POSIX
+使用 `setsid`，Windows 使用 `DETACHED_PROCESS`）。进程在 `spawn` 返回前就已启动，
+因此 `child.pid` 可以同步取得；输出捕获仍在异步 I/O 线程池上执行，挂起的
+`spawn`/`execFile` 不会阻塞 reactor。
 
 同步路径在 `child_process.c` 中；异步 worker 按平台拆分（`spawn_win.c` /
 `spawn_posix.c`，由扩展的 `runtimeSources()` 选择）。Windows 上子进程通过
@@ -48,7 +52,7 @@ const result = spawnSync("clang", ["--version"], { encoding: "utf8" });
 console.log(result.status, result.stdout.split("\n")[0]);
 
 const child = spawn("clang", ["--version"]);
-child.stdout.on("data", (chunk: string) => console.log(chunk));
+child.stdout.on("data", (chunk: Buffer) => console.log(chunk.toString()));
 
 execFile("clang", ["--version"], (error: unknown, stdout: string) => console.log(stdout));
 

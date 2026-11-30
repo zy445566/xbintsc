@@ -91,17 +91,31 @@ static void append_chunk(char **buffer, size_t *length, size_t *capacity, const 
   (*buffer)[*length] = 0;
 }
 
-void spawn_job_run(xt_async_job *base) {
-  spawn_job *job = (spawn_job *)base;
+/* -- launch (main thread) -------------------------------------------------- */
+
+/* Fork and exec before the job is queued so `spawn()` can return a ChildProcess
+ * with its real `pid` synchronously, like Node. The worker half only drains the
+ * pipes and waits for that pid. */
+
+static void spawn_job_fail(spawn_job *job, const char *message) {
+  job->failed = 1;
+  job->failed_message = message;
+}
+
+int spawn_job_launch(spawn_job *job) {
+  job->out_fd = -1;
+  job->err_fd = -1;
+  job->pid = 0;
+  job->launched = 0;
 
   if (job->stdio_inherit) {
     pid_t pid = fork();
     if (pid < 0) {
-      job->failed = 1;
-      job->failed_message = "failed to fork";
-      return;
+      spawn_job_fail(job, "failed to fork");
+      return 0;
     }
     if (pid == 0) {
+      if (job->detached) setsid();
       if (job->cwd) chdir(job->cwd);
       if (job->envp != NULL) {
         extern char **environ;
@@ -110,21 +124,20 @@ void spawn_job_run(xt_async_job *base) {
       execvp(job->argv[0], job->argv);
       _exit(127);
     }
-    int status = 0;
-    waitpid(pid, &status, 0);
-    job->exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-    return;
+    job->pid = (long long)pid;
+    job->launched = 1;
+    return 1;
   }
 
-  int out_pipe[2];
-  int err_pipe[2];
-  if (job->stdio_ignore) {
-    out_pipe[0] = out_pipe[1] = -1;
-    err_pipe[0] = err_pipe[1] = -1;
-  } else if (pipe(out_pipe) != 0 || pipe(err_pipe) != 0) {
-    job->failed = 1;
-    job->failed_message = "could not create pipes";
-    return;
+  int out_pipe[2] = {-1, -1};
+  int err_pipe[2] = {-1, -1};
+  if (!job->stdio_ignore && (pipe(out_pipe) != 0 || pipe(err_pipe) != 0)) {
+    if (out_pipe[0] >= 0) {
+      close(out_pipe[0]);
+      close(out_pipe[1]);
+    }
+    spawn_job_fail(job, "could not create pipes");
+    return 0;
   }
 
   pid_t pid = fork();
@@ -135,11 +148,11 @@ void spawn_job_run(xt_async_job *base) {
       close(err_pipe[0]);
       close(err_pipe[1]);
     }
-    job->failed = 1;
-    job->failed_message = "failed to fork";
-    return;
+    spawn_job_fail(job, "failed to fork");
+    return 0;
   }
   if (pid == 0) {
+    if (job->detached) setsid();
     if (job->stdio_ignore) {
       int null_fd = open("/dev/null", O_RDWR);
       if (null_fd >= 0) {
@@ -167,40 +180,65 @@ void spawn_job_run(xt_async_job *base) {
   if (!job->stdio_ignore) {
     close(out_pipe[1]);
     close(err_pipe[1]);
-    int fds[2] = {out_pipe[0], err_pipe[0]};
-    char *buffers[2] = {NULL, NULL};
-    size_t lengths[2] = {0, 0};
-    size_t capacities[2] = {0, 0};
-    int live = 2;
-    while (live > 0) {
-      struct pollfd poll_fds[2];
-      poll_fds[0].fd = fds[0];
-      poll_fds[0].events = POLLIN;
-      poll_fds[0].revents = 0;
-      poll_fds[1].fd = fds[1];
-      poll_fds[1].events = POLLIN;
-      poll_fds[1].revents = 0;
-      if (poll(poll_fds, 2, -1) < 0) break;
-      for (int i = 0; i < 2; i++) {
-        if (fds[i] < 0 || !(poll_fds[i].revents & (POLLIN | POLLHUP | POLLERR))) continue;
-        char chunk[4096];
-        ssize_t got = read(fds[i], chunk, sizeof(chunk));
-        if (got > 0) {
-          append_chunk(&buffers[i], &lengths[i], &capacities[i], chunk, (size_t)got);
-        } else if (got == 0) {
-          close(fds[i]);
-          fds[i] = -1;
-          live--;
-        }
-      }
-    }
-    job->stdout_data = buffers[0];
-    job->stdout_length = lengths[0];
-    job->stderr_data = buffers[1];
-    job->stderr_length = lengths[1];
+    job->out_fd = out_pipe[0];
+    job->err_fd = err_pipe[0];
+  }
+  job->pid = (long long)pid;
+  job->launched = 1;
+  return 1;
+}
+
+/* -- capture (worker thread) ----------------------------------------------- */
+
+void spawn_job_run(xt_async_job *base) {
+  spawn_job *job = (spawn_job *)base;
+  if (!job->launched) return;
+
+  if (job->stdio_inherit || job->stdio_ignore) {
+    int status = 0;
+    waitpid((pid_t)job->pid, &status, 0);
+    job->exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+    return;
   }
 
+  int fds[2] = {job->out_fd, job->err_fd};
+  char *buffers[2] = {NULL, NULL};
+  size_t lengths[2] = {0, 0};
+  size_t capacities[2] = {0, 0};
+  int live = 2;
+  while (live > 0) {
+    struct pollfd poll_fds[2];
+    poll_fds[0].fd = fds[0];
+    poll_fds[0].events = POLLIN;
+    poll_fds[0].revents = 0;
+    poll_fds[1].fd = fds[1];
+    poll_fds[1].events = POLLIN;
+    poll_fds[1].revents = 0;
+    if (poll(poll_fds, 2, -1) < 0) break;
+    for (int i = 0; i < 2; i++) {
+      if (fds[i] < 0 || !(poll_fds[i].revents & (POLLIN | POLLHUP | POLLERR))) continue;
+      char chunk[4096];
+      ssize_t got = read(fds[i], chunk, sizeof(chunk));
+      if (got > 0) {
+        append_chunk(&buffers[i], &lengths[i], &capacities[i], chunk, (size_t)got);
+      } else if (got == 0) {
+        close(fds[i]);
+        fds[i] = -1;
+        live--;
+      }
+    }
+  }
+  for (int i = 0; i < 2; i++) {
+    if (fds[i] >= 0) close(fds[i]);
+  }
+  job->out_fd = -1;
+  job->err_fd = -1;
+  job->stdout_data = buffers[0];
+  job->stdout_length = lengths[0];
+  job->stderr_data = buffers[1];
+  job->stderr_length = lengths[1];
+
   int status = 0;
-  waitpid(pid, &status, 0);
+  waitpid((pid_t)job->pid, &status, 0);
   job->exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }

@@ -210,7 +210,7 @@ describeE2E("end-to-end compilation (node extension)", (harness) => {
       else {
         const child = spawn(process.argv[0], ["xb-spawn-child"]);
         let out = "";
-        child.stdout.on("data", (d: string) => { out += d; });
+        child.stdout.on("data", (d: Buffer) => { out += d.toString(); });
         child.on("close", (code: number) => console.log(code, JSON.stringify(out.trim())));
       }
     `;

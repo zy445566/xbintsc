@@ -18,6 +18,7 @@ typedef struct spawn_job {
   char *cwd;
   int stdio_inherit;
   int stdio_ignore;
+  int detached;
   int exec_file;
   int exit_code;
   int failed;
@@ -26,12 +27,21 @@ typedef struct spawn_job {
   size_t stdout_length;
   char *stderr_data;
   size_t stderr_length;
+  /* `spawn_job_launch` runs on the main thread so the returned ChildProcess
+   * can carry the real pid; the worker only captures output and waits. */
+  long long pid;
+  int launched;
 #if defined(_WIN32)
   char *command_line;
   char *env_block;
+  void *process_handle; /* HANDLE */
+  void *out_read;       /* HANDLE */
+  void *err_read;       /* HANDLE */
 #else
   char **argv;
   char **envp;
+  int out_fd;
+  int err_fd;
 #endif
 } spawn_job;
 
@@ -49,7 +59,9 @@ static inline char *spawn_join_string(const char *text) {
 void spawn_job_complete(xt_async_job *base);
 void spawn_job_release(xt_async_job *base);
 
-/* Platform worker + input marshalling (spawn_win.c / spawn_posix.c). */
+/* Platform launch (main thread), worker capture, and input marshalling
+ * (spawn_win.c / spawn_posix.c). */
+int spawn_job_launch(spawn_job *job);
 void spawn_job_run(xt_async_job *base);
 int spawn_build_inputs(spawn_job *job, const char *command, xt_value args, xt_value options);
 

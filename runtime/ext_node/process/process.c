@@ -16,6 +16,8 @@
 #include "../node_common.h"
 #include "streams.h"
 
+#include <errno.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -134,6 +136,93 @@ static xt_value xt_process_versions(void) {
   return xt_process_versions_value;
 }
 
+/* -- process.kill --------------------------------------------------------- */
+
+static int xt_process_signal_number(xt_value value) {
+  if (XT_IS_NUMBER(value)) return (int)xt_to_number(value);
+  if (!XT_IS_STRING(value)) return -1;
+  const char *name = xt_string_data(value);
+  if (!name) return -1;
+  if (strncmp(name, "SIG", 3) == 0) name += 3;
+  if (strcmp(name, "0") == 0) return 0;
+  if (strcmp(name, "INT") == 0) return SIGINT;
+  if (strcmp(name, "TERM") == 0) return SIGTERM;
+#if defined(SIGHUP)
+  if (strcmp(name, "HUP") == 0) return SIGHUP;
+#endif
+#if defined(SIGQUIT)
+  if (strcmp(name, "QUIT") == 0) return SIGQUIT;
+#endif
+#if defined(SIGKILL)
+  if (strcmp(name, "KILL") == 0) return SIGKILL;
+#endif
+#if defined(SIGSTOP)
+  if (strcmp(name, "STOP") == 0) return SIGSTOP;
+#endif
+#if defined(SIGCONT)
+  if (strcmp(name, "CONT") == 0) return SIGCONT;
+#endif
+#if defined(SIGUSR1)
+  if (strcmp(name, "USR1") == 0) return SIGUSR1;
+#endif
+#if defined(SIGUSR2)
+  if (strcmp(name, "USR2") == 0) return SIGUSR2;
+#endif
+#if defined(SIGPIPE)
+  if (strcmp(name, "PIPE") == 0) return SIGPIPE;
+#endif
+#if defined(SIGALRM)
+  if (strcmp(name, "ALRM") == 0) return SIGALRM;
+#endif
+  return -1;
+}
+
+static xt_value xt_process_kill_error(int err) {
+  const char *code = err == ESRCH ? "ESRCH" : err == EPERM ? "EPERM" : err == EINVAL ? "EINVAL" : "EUNKNOWN";
+  char message[256];
+  snprintf(message, sizeof(message), "kill %s: %s", code, strerror(err));
+  xt_value error = xt_error_from_message(message);
+  xt_object_set(error, xt_string_from_cstr("code"), xt_string_from_cstr(code));
+  xt_object_set(error, xt_string_from_cstr("errno"), xt_number((double)(-err)));
+  xt_object_set(error, xt_string_from_cstr("syscall"), xt_string_from_cstr("kill"));
+  return error;
+}
+
+static xt_value xt_process_kill(int32_t argc, xt_value *argv) {
+  if (argc < 1) {
+    xt_throw(xt_error_from_message("TypeError: process.kill requires a pid"));
+    return XT_UNDEFINED;
+  }
+  int pid = (int)xt_to_number(argv[0]);
+  int signal_number = argc > 1 ? xt_process_signal_number(argv[1]) : SIGTERM;
+  if (signal_number < 0) {
+    xt_throw(xt_error_from_message("Error: Unknown signal"));
+    return XT_UNDEFINED;
+  }
+#if defined(_WIN32)
+  HANDLE handle = OpenProcess(signal_number == 0 ? SYNCHRONIZE : PROCESS_TERMINATE, FALSE, (DWORD)pid);
+  if (handle == NULL) {
+    xt_throw(xt_process_kill_error(EPERM));
+    return XT_UNDEFINED;
+  }
+  if (signal_number != 0 && !TerminateProcess(handle, 1)) {
+    CloseHandle(handle);
+    xt_throw(xt_process_kill_error(EINVAL));
+    return XT_UNDEFINED;
+  }
+  CloseHandle(handle);
+  return xt_bool(1);
+#else
+  /* Negative pids address a process group, which is what pi passes for a
+   * detached shell. */
+  if (kill((pid_t)pid, signal_number) != 0) {
+    xt_throw(xt_process_kill_error(errno));
+    return XT_UNDEFINED;
+  }
+  return xt_bool(1);
+#endif
+}
+
 /* -- method dispatch ------------------------------------------------------ */
 
 xt_value xt_process_call(xt_value name, int32_t argc, xt_value *argv) {
@@ -197,6 +286,9 @@ xt_value xt_process_call(xt_value name, int32_t argc, xt_value *argv) {
     items[1] = xt_number((double)now.tv_nsec);
 #endif
     return xt_array_new(2, items);
+  }
+  if (strcmp(method, "kill") == 0) {
+    return xt_process_kill(argc, argv);
   }
   if (strcmp(method, "getuid") == 0) {
 #if defined(_WIN32)
@@ -287,7 +379,7 @@ static xt_value xt_process_object_value = 0;
 
 static const char *const XT_PROCESS_METHODS[] = {
     "on", "once", "addListener", "prependListener", "off", "removeListener",
-    "removeAllListeners", "emit", "nextTick", "cwd", "exit", "uptime",
+    "removeAllListeners", "emit", "nextTick", "cwd", "exit", "kill", "uptime",
     "hrtime", "getuid",
 };
 

@@ -25,6 +25,13 @@
 /* Defined in xt_weak.c; FinalizationRegistry is a no-op registration table. */
 xt_value xt_finalization_registry_ctor(int32_t argc, xt_value *argv);
 
+/* TextEncoder / TextDecoder (xt_text_codec.c) and URLSearchParams (xt_url.c)
+ * have no public header of their own: the code generator calls them through IR
+ * declarations, and the first-class constructor table needs them here. */
+xt_value xt_text_encoder_ctor(int32_t argc, xt_value *argv);
+xt_value xt_text_decoder_ctor(int32_t argc, xt_value *argv);
+xt_value xt_url_search_params_ctor(int32_t argc, xt_value *argv);
+
 /* -- constructor table ---------------------------------------------------- */
 
 /* Prototypes owned by the Web Streams runtime (xt_streams.c). */
@@ -121,6 +128,10 @@ typedef struct {
   X(ArrayBuffer, 1, XT_PROTO_PLAIN)                                        \
   X(DataView, 1, XT_PROTO_PLAIN)                                           \
   X(DOMException, 2, XT_PROTO_PLAIN)                                       \
+  X(TextEncoder, 0, XT_PROTO_PLAIN)                                        \
+  X(TextDecoder, 2, XT_PROTO_PLAIN)                                        \
+  X(URL, 2, XT_PROTO_PLAIN)                                                \
+  X(URLSearchParams, 1, XT_PROTO_PLAIN)                                    \
   X(Proxy, 2, XT_PROTO_PLAIN)
 
 #define XT_CTOR_ENUM(name, arity, proto) XT_CTOR_##name,
@@ -258,6 +269,10 @@ static xt_value xt_builtin_ctor_call(const char *name, int32_t argc, xt_value *a
   if (strcmp(name, "ArrayBuffer") == 0) return xt_array_buffer_ctor(argc, argv);
   if (strcmp(name, "DataView") == 0) return xt_data_view_ctor(argc, argv);
   if (strcmp(name, "DOMException") == 0) return xt_dom_exception_ctor(argc, argv);
+  if (strcmp(name, "TextEncoder") == 0) return xt_text_encoder_ctor(argc, argv);
+  if (strcmp(name, "TextDecoder") == 0) return xt_text_decoder_ctor(argc, argv);
+  if (strcmp(name, "URL") == 0) return xt_url_ctor(argc, argv);
+  if (strcmp(name, "URLSearchParams") == 0) return xt_url_search_params_ctor(argc, argv);
   if (strcmp(name, "Proxy") == 0) return xt_proxy_ctor(argc, argv);
   if (xt_ctor_is_typed_array(name)) return xt_typed_array_ctor_by_name(nameValue, argc, argv);
   if (xt_ctor_is_error(name)) return xt_error_ctor_by_name(nameValue, argc, argv);

@@ -8,5 +8,5 @@
 - `FileHandle.readFile()` 从当前描述符偏移读取。
 - `Dir.read` / `Dir.close`（同步与 Promise 形式）立即调用回调；`Dir.readSync` / `closeSync` 仍是同步的。
 - `watch` resolve 为与 `fs.watch` 相同的、永不触发的 watcher；没有真正的文件监听后端。
-- 读写是一次性整体操作；没有流式 `FileHandle` 变体，也不支持 `AbortSignal` 取消。
+- `FileHandle.createReadStream` 已存在，但按分块同步读取；没有 `createWriteStream` / `readableWebStream` 变体，不支持 `AbortSignal` 取消，也没有背压。
 - 线程池固定为 4 个 worker；大量并发操作会排队（但仍不会阻塞事件循环）。

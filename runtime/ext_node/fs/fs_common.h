@@ -31,6 +31,7 @@
 #include "parts/promisify.inc"
 #include "parts/buffer-bridge.inc"
 #include "parts/encoding.inc"
+#include "parts/read-stream.inc"
 
 /* One directory entry collected by the asynchronous worker (see async_job.h).
  * `name` is relative to the scanned directory, `bare` is the entry name alone.

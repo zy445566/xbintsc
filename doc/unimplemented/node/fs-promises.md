@@ -14,7 +14,8 @@ remaining differences are behavioural:
   immediately; `Dir.readSync` / `closeSync` remain synchronous.
 - `watch` resolves to the same never-emitting watcher as `fs.watch`; there is no
   real file-watching backend.
-- Reads and writes are whole-file/one-shot operations; there are no streaming
-  `FileHandle` variants and no `AbortSignal` cancellation.
+- `FileHandle.createReadStream` exists, but it reads synchronously in chunks;
+  there is no `createWriteStream` / `readableWebStream` variant, no
+  `AbortSignal` cancellation, and no backpressure.
 - The pool has four workers; very many simultaneous operations queue behind
   them (they still do not block the event loop).

@@ -25,9 +25,12 @@ Promise exports: `readFile`, `writeFile`, `appendFile`, `mkdir`, `readdir`,
 
 `open(...)` resolves to a **`FileHandle`** with:
 `read`, `write`, `readFile`, `writeFile`, `appendFile`, `close`, `stat`,
-`truncate`, `chmod`, `chown`, `utimes`, `sync`, `datasync`. Those methods are
-offloaded too; `read(buffer, …)` fills the caller's `Buffer` when the worker
-completes.
+`truncate`, `chmod`, `chown`, `utimes`, `sync`, `datasync`, `createReadStream`.
+Those methods are offloaded too; `read(buffer, …)` fills the caller's `Buffer`
+when the worker completes. `createReadStream([options])` is the exception: it
+returns a synchronous async-iterable of `Buffer` chunks (honouring `start`,
+`end`, `highWaterMark`, `encoding` and `autoClose`), so `for await` and `yield*`
+work without an I/O wait between chunks.
 
 ```ts
 import { readFile, writeFile, open } from "fs/promises";

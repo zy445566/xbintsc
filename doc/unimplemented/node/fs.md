@@ -13,7 +13,6 @@ plumbing:
 | Unimplemented API | Category |
 | --- | --- |
 | `readFile` / `writeFile` / `appendFile` / `open` / `close` / `read` / `write` / `stat` / … | callback-style async file operations (`fs/promises` provides the Promise forms) |
-| `createReadStream` / `createWriteStream` | streaming read/write |
 | `watch` / `watchFile` | **real** file watching: the functions exist but the returned objects never emit (there is no inotify/kqueue backend) |
 | `openAsBlob`, `statfs` callback form, `rmdir` `maxRetries` / `retryDelay` | misc. options requiring async retry |
 | `glob` `exclude` / `follow`, `cp` `filter` | option callbacks |
@@ -24,6 +23,7 @@ plumbing:
 - `utf16le` / `ucs2` decoding is not implemented (the bytes are returned as text).
 - `watch` / `watchFile` / `unwatchFile` return API-shaped emitter objects whose `.close()` / `.on()` methods exist but which **never fire** events.
 - `Dir.read(cb)` / `Dir.close(cb)` complete **synchronously** (the callback is invoked immediately); `FileHandle` methods do return real promises now.
+- `createReadStream` / `createWriteStream` are synchronous, chunk-at-a-time streams: there is no backpressure, no async flush, and `createReadStream({ signal })` is ignored. They are usable through `for await`, `yield*`, `.on("data")`, `.pipe` and `pipeline`, but reads block the thread between chunks.
 - `mkdtempSync` always appends 6 random characters to the prefix (it does not require a trailing `XXXXXX`).
 - `globSync` supports `*`, `?`, `[...]` and `**` but not the `exclude` callback or `follow`; `**` does not descend through symlinks (matching Node's default).
 - `cpSync` symlink handling follows Node for the common cases but `verbatimSymlinks` is not supported.

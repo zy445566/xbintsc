@@ -186,6 +186,69 @@ static xt_value xt_fh_datasync(xt_value thisValue, xt_value env, int32_t argc, x
   return xt_fh_submit(job);
 }
 
+/* -- FileHandle.createReadStream ------------------------------------------ */
+
+/* A synchronous chunk iterator: xbintsc's `for await` wraps a plain
+ * `{ value, done }` step in a resolved promise, and `yield*` (async generators
+ * use it in some libraries) reads the same step directly. The chunks are
+ * Uint8Arrays unless an `encoding` was requested. */
+static xt_value xt_fh_read_stream_step(xt_value value, int done) {
+  xt_value result = xt_object_new();
+  xt_node_set(result, "value", done ? XT_UNDEFINED : value);
+  xt_node_set(result, "done", done ? XT_TRUE : XT_FALSE);
+  return result;
+}
+
+static long long xt_fh_read_stream_option(xt_value options, const char *key, long long fallback) {
+  if (!XT_IS_OBJECT(options)) return fallback;
+  xt_value value = xt_object_get_cstr(options, key);
+  if (xt_truthy(xt_is_nullish(value))) return fallback;
+  return (long long)xt_to_number(value);
+}
+
+static xt_value xt_fh_read_stream_next(xt_value thisValue, xt_value env, int32_t argc, xt_value *argv) {
+  (void)env;
+  (void)argc;
+  (void)argv;
+  if (xt_truthy(xt_node_get(thisValue, "__ended"))) return xt_fh_read_stream_step(XT_UNDEFINED, 1);
+  int fd = (int)xt_to_number(xt_node_get(thisValue, "__fd"));
+  if (fd < 0) return xt_fh_read_stream_step(XT_UNDEFINED, 1);
+  long long position = (long long)xt_to_number(xt_node_get(thisValue, "__pos"));
+  long long end = (long long)xt_to_number(xt_node_get(thisValue, "__end"));
+  size_t chunkSize = (size_t)xt_to_number(xt_node_get(thisValue, "__chunk"));
+  xt_value encodingValue = xt_node_get(thisValue, "__encoding");
+  const char *encoding = XT_IS_STRING(encodingValue) ? xt_string_data(encodingValue) : NULL;
+  int done = 0;
+  xt_value chunk = xt_fs_read_chunk(fd, &position, end, chunkSize, encoding, &done);
+  xt_node_set(thisValue, "__pos", xt_number((double)position));
+  if (done) {
+    xt_node_set(thisValue, "__ended", XT_TRUE);
+    if (xt_truthy(xt_node_get(thisValue, "__autoClose"))) {
+      XT_FS_CLOSE(fd);
+      xt_node_set(thisValue, "__fd", xt_number(-1));
+    }
+    return xt_fh_read_stream_step(XT_UNDEFINED, 1);
+  }
+  return xt_fh_read_stream_step(chunk, 0);
+}
+
+static xt_value xt_fh_create_read_stream(xt_value thisValue, xt_value env, int32_t argc, xt_value *argv) {
+  (void)env;
+  xt_value options = argc > 0 ? argv[0] : XT_UNDEFINED;
+  xt_value stream = xt_object_new();
+  xt_node_set(stream, "__fd", xt_number((double)xt_fh_fd(thisValue)));
+  xt_node_set(stream, "__pos", xt_number((double)xt_fh_read_stream_option(options, "start", 0)));
+  xt_node_set(stream, "__end", xt_number((double)xt_fh_read_stream_option(options, "end", -1)));
+  xt_node_set(stream, "__chunk", xt_number((double)xt_fh_read_stream_option(options, "highWaterMark", 65536)));
+  xt_node_set(stream, "__autoClose", xt_fh_read_stream_option(options, "autoClose", 1) ? XT_TRUE : XT_FALSE);
+  xt_node_set(stream, "__ended", XT_FALSE);
+  const char *encoding = xt_fs_encoding(options);
+  if (encoding != NULL) xt_node_set(stream, "__encoding", xt_string_from_cstr(encoding));
+  xt_node_define_method(stream, "next", (void *)xt_fh_read_stream_next);
+  xt_object_set(stream, xt_symbol_well_known("asyncIterator"), xt_async_iterator_method());
+  return stream;
+}
+
 xt_value xt_fh_new(xt_value fdValue) {
   xt_value handle = xt_object_new();
   xt_node_set(handle, "fd", fdValue);
@@ -202,5 +265,6 @@ xt_value xt_fh_new(xt_value fdValue) {
   xt_node_define_method(handle, "utimes", (void *)xt_fh_utimes);
   xt_node_define_method(handle, "sync", (void *)xt_fh_sync);
   xt_node_define_method(handle, "datasync", (void *)xt_fh_datasync);
+  xt_node_define_method(handle, "createReadStream", (void *)xt_fh_create_read_stream);
   return handle;
 }

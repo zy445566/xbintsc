@@ -263,6 +263,22 @@ void xt_set_program_args(int32_t argc, char **argv) {
   _setmode(_fileno(stdout), _O_BINARY);
   _setmode(_fileno(stderr), _O_BINARY);
   _set_invalid_parameter_handler(xt_noop_invalid_parameter_handler);
+  /* TUI programs emit ANSI escapes; a console only interprets them with
+   * ENABLE_VIRTUAL_TERMINAL_PROCESSING. Node/libuv enables this for TTY
+   * output, so do the same before the program can draw anything. */
+  {
+    HANDLE console_out = GetStdHandle(STD_OUTPUT_HANDLE);
+    HANDLE console_err = GetStdHandle(STD_ERROR_HANDLE);
+    DWORD console_mode;
+    if (console_out != NULL && console_out != INVALID_HANDLE_VALUE &&
+        GetConsoleMode(console_out, &console_mode)) {
+      SetConsoleMode(console_out, console_mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+    }
+    if (console_err != NULL && console_err != INVALID_HANDLE_VALUE &&
+        GetConsoleMode(console_err, &console_mode)) {
+      SetConsoleMode(console_err, console_mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+    }
+  }
   WSADATA wsaData;
   WSAStartup(MAKEWORD(2, 2), &wsaData);
 #endif

@@ -2,10 +2,16 @@
 /* Output and inspection                                                     */
 /* ------------------------------------------------------------------------- */
 
+/* Defined in `xt_io/console.inc`, which is included after this file. */
+void xt_write_console_utf8(FILE *stream, const char *bytes, size_t length);
+
 /* Write UTF-8 bytes, turning a lone surrogate half (WTF-8) into U+FFFD. Node's
  * terminal encoding does the same, so `console.log("😀"[0])` prints one
- * replacement character instead of emitting invalid UTF-8. */
+ * replacement character instead of emitting invalid UTF-8. Bytes are buffered
+ * so a multi-byte character reaches the console as one WriteConsoleW call. */
 static void xt_print_utf8(FILE *out, const char *bytes, size_t length) {
+  char buffer[1024];
+  size_t used = 0;
   size_t offset = 0;
   while (offset < length) {
     unsigned char c = (unsigned char)bytes[offset];
@@ -13,14 +19,24 @@ static void xt_print_utf8(FILE *out, const char *bytes, size_t length) {
       unsigned char second = (unsigned char)bytes[offset + 1];
       unsigned char third = (unsigned char)bytes[offset + 2];
       if (second >= 0xA0 && second <= 0xBF && third >= 0x80 && third <= 0xBF) {
-        fwrite("\xEF\xBF\xBD", 1, 3, out);
+        if (used + 3 > sizeof(buffer)) {
+          xt_write_console_utf8(out, buffer, used);
+          used = 0;
+        }
+        memcpy(buffer + used, "\xEF\xBF\xBD", 3);
+        used += 3;
         offset += 3;
         continue;
       }
     }
-    fputc((int)c, out);
+    if (used == sizeof(buffer)) {
+      xt_write_console_utf8(out, buffer, used);
+      used = 0;
+    }
+    buffer[used++] = (char)c;
     offset++;
   }
+  if (used > 0) xt_write_console_utf8(out, buffer, used);
 }
 
 static void xt_print_value(xt_value v, FILE *out) {
@@ -85,6 +101,8 @@ static void xt_inspect_string(xt_string *s, FILE *out) {
   const char *bytes = xt_string_bytes(s);
   int hasSingle = 0;
   int hasDouble = 0;
+  char plain[512];
+  size_t plainUsed = 0;
   for (uint32_t i = 0; i < s->length; i++) {
     if (bytes[i] == '\'') hasSingle = 1;
     else if (bytes[i] == '"') hasDouble = 1;
@@ -93,6 +111,18 @@ static void xt_inspect_string(xt_string *s, FILE *out) {
   fputc(quote, out);
   for (uint32_t i = 0; i < s->length; i++) {
     unsigned char c = (unsigned char)bytes[i];
+    if (c >= 0x20 && c < 0x7F && c != (unsigned char)quote && c != '\\') {
+      if (plainUsed == sizeof(plain)) {
+        xt_write_console_utf8(out, plain, plainUsed);
+        plainUsed = 0;
+      }
+      plain[plainUsed++] = (char)c;
+      continue;
+    }
+    if (plainUsed > 0) {
+      xt_write_console_utf8(out, plain, plainUsed);
+      plainUsed = 0;
+    }
     switch (c) {
       case '\\': fputs("\\\\", out); break;
       case '\n': fputs("\\n", out); break;
@@ -113,25 +143,38 @@ static void xt_inspect_string(xt_string *s, FILE *out) {
             fprintf(out, "\\u%04x", code);
             i += 2;
           } else {
-            fputc(c, out);
+            xt_write_console_utf8(out, (const char *)&c, 1);
           }
         }
-        else fputc(c, out);
+        else {
+          /* A UTF-8 lead byte: emit it with the following continuation bytes. */
+          char run[4];
+          size_t runLength = 1;
+          while (runLength < 4 && i + runLength < s->length &&
+                 (((unsigned char)bytes[i + runLength]) & 0xC0) == 0x80) {
+            run[runLength] = bytes[i + runLength];
+            runLength++;
+          }
+          run[0] = (char)c;
+          xt_write_console_utf8(out, run, runLength);
+          i += (uint32_t)runLength - 1;
+        }
     }
   }
+  if (plainUsed > 0) xt_write_console_utf8(out, plain, plainUsed);
   fputc(quote, out);
 }
 
 static void xt_inspect(xt_value v, FILE *out, int nested) {
   if (xt_is_symbol(v)) {
     xt_string *text = xt_as_string(xt_symbol_to_string(v));
-    fwrite(xt_string_bytes(text), 1, text->length, out);
+    xt_print_utf8(out, xt_string_bytes(text), text->length);
     return;
   }
   if (XT_IS_BIGINT(v)) {
     xt_value text = xt_bigint_to_decimal(v);
     xt_string *s = xt_as_string(text);
-    fwrite(xt_string_bytes(s), 1, s->length, out);
+    xt_print_utf8(out, xt_string_bytes(s), s->length);
     fputc('n', out);
     return;
   }
@@ -165,10 +208,10 @@ static void xt_inspect(xt_value v, FILE *out, int nested) {
         xt_value key = extra->properties[i].key;
         if (xt_is_symbol(key)) {
           xt_string *text = xt_as_string(xt_symbol_to_string(key));
-          fwrite(xt_string_bytes(text), 1, text->length, out);
+          xt_print_utf8(out, xt_string_bytes(text), text->length);
         } else {
           xt_string *keyString = xt_as_string(key);
-          fwrite(xt_string_bytes(keyString), 1, keyString->length, out);
+          xt_print_utf8(out, xt_string_bytes(keyString), keyString->length);
         }
         fputs(": ", out);
         xt_inspect(extra->properties[i].value, out, 1);
@@ -317,10 +360,10 @@ static void xt_inspect(xt_value v, FILE *out, int nested) {
         written++;
         if (isSymbol) {
           xt_string *text = xt_as_string(xt_symbol_to_string(key));
-          fwrite(xt_string_bytes(text), 1, text->length, out);
+          xt_print_utf8(out, xt_string_bytes(text), text->length);
         } else {
           xt_string *keyString = xt_as_string(key);
-          if (xt_inspect_identifier_key(keyString)) fwrite(xt_string_bytes(keyString), 1, keyString->length, out);
+          if (xt_inspect_identifier_key(keyString)) xt_print_utf8(out, xt_string_bytes(keyString), keyString->length);
           else xt_inspect_string(keyString, out);
         }
         fputs(": ", out);

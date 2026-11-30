@@ -54,6 +54,12 @@
 控制台窗口（Windows）或 `TIOCGWINSZ`（POSIX），否则回退到 `COLUMNS`/`LINES`
 和 80x24；它们是创建对象时的快照。
 
+Windows 上写入控制台句柄时，`write()` 会把 UTF-8 文本转成 UTF-16 并调用
+`WriteConsoleW`（与 Node/libuv 一致），因此控制台输出代码页不会再解码这些
+字节：框线、中文等无需 `chcp` 即可正确显示。管道和文件仍写 UTF-8 字节。
+控制台输出还会开启 `ENABLE_VIRTUAL_TERMINAL_PROCESSING`，ANSI 转义会被
+正常解释。
+
 `process.stdin` 同样是缓存的事件发射器：
 
 | 成员 | 说明 |

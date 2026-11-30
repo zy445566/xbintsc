@@ -2,6 +2,59 @@
 /* Console methods                                                           */
 /* ------------------------------------------------------------------------- */
 
+/* ------------------------------------------------------------------------- */
+/* Console output                                                            */
+/* ------------------------------------------------------------------------- */
+
+/* Write UTF-8 bytes to `stream`. A Windows console is written as UTF-16 with
+ * WriteConsoleW; WriteFile/fwrite hands the console raw bytes, which it decodes
+ * with its active output code page (936/GBK on a Chinese system), so box
+ * drawing and CJK become mojibake even after `chcp 65001` when the handle is a
+ * pipe or the terminal owns the decoding. Pipes and files keep UTF-8 bytes. */
+void xt_write_console_utf8(FILE *stream, const char *bytes, size_t length) {
+  if (length == 0) return;
+#if defined(_WIN32)
+  {
+    int fd = _fileno(stream);
+    if (fd >= 0 && _isatty(fd)) {
+      intptr_t os_handle = _get_osfhandle(fd);
+      HANDLE handle = (HANDLE)os_handle;
+      DWORD mode;
+      if (os_handle != -1 && GetConsoleMode(handle, &mode)) {
+        size_t offset = 0;
+        fflush(stream);
+        while (offset < length) {
+          size_t chunk = length - offset;
+          int wide_length;
+          wchar_t *wide;
+          DWORD written;
+          if (chunk > 8192) chunk = 8192;
+          /* Never split a UTF-8 sequence across conversions: the next chunk
+           * must not start with a continuation byte. */
+          while (chunk > 1 && offset + chunk < length &&
+                 (((unsigned char)bytes[offset + chunk]) & 0xC0) == 0x80) {
+            chunk--;
+          }
+          wide_length = MultiByteToWideChar(CP_UTF8, 0, bytes + offset, (int)chunk, NULL, 0);
+          if (wide_length <= 0) break;
+          wide = (wchar_t *)malloc((size_t)wide_length * sizeof(wchar_t));
+          if (!wide) break;
+          MultiByteToWideChar(CP_UTF8, 0, bytes + offset, (int)chunk, wide, wide_length);
+          WriteConsoleW(handle, wide, (DWORD)wide_length, &written, NULL);
+          free(wide);
+          offset += chunk;
+        }
+        if (offset == length) return;
+        bytes += offset;
+        length -= offset;
+      }
+    }
+  }
+#endif
+  fwrite(bytes, 1, length, stream);
+  fflush(stream);
+}
+
 void xt_console_info(int32_t argc, xt_value *argv) { xt_console_write(argc, argv, stdout); }
 void xt_console_warn(int32_t argc, xt_value *argv) { xt_console_write(argc, argv, stderr); }
 void xt_console_error(int32_t argc, xt_value *argv) { xt_console_write(argc, argv, stderr); }

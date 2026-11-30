@@ -58,6 +58,12 @@ argument.
 falling back to `COLUMNS`/`LINES` and then 80x24; they are read once when the
 object is created.
 
+On Windows a `write()` to a console handle converts the UTF-8 text to UTF-16 and
+calls `WriteConsoleW` (as Node/libuv do), so the console's output code page never
+decodes the bytes: box-drawing and CJK text are correct without `chcp`. Pipes and
+files still receive UTF-8 bytes. Console output also enables
+`ENABLE_VIRTUAL_TERMINAL_PROCESSING`, so ANSI escapes are interpreted.
+
 `process.stdin` is a cached EventEmitter:
 
 | Member | Notes |

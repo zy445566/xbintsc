@@ -33,7 +33,10 @@ Location: `runtime/xt_fetch.c`, `runtime/xt_fetch/async.inc`, `runtime/xt_async_
   `clone()`. The body is buffered before the promise settles; streaming bodies
   are not implemented.
 - `Headers` is case-insensitive with `get` / `has` / `set` / `append` /
-  `delete` / `keys` / `values` / `entries` / `forEach` / `getSetCookie`.
+  `delete` / `keys` / `values` / `entries` / `forEach` / `getSetCookie`, and is
+  iterable: `Symbol.iterator` aliases `entries`, so `[...headers]`,
+  `for (const [name, value] of headers)` and `Object.fromEntries(headers)` work
+  (SDKs spread request headers into log records).
 - Invalid URLs and network failures reject with a `TypeError`.
 
 ```ts

@@ -26,6 +26,10 @@ xt_value xt_web_headers_proto(void) {
   xt_fetch_set_method(proto, "entries", (void *)xt_headers_method_entries);
   xt_fetch_set_method(proto, "getSetCookie", (void *)xt_headers_method_get_set_cookie);
   xt_fetch_set_method(proto, "toString", (void *)xt_headers_method_to_string);
+  /* `Symbol.iterator` aliases `entries`, so `new Headers` instances are
+   * iterable through the prototype too. */
+  xt_object_set(proto, xt_symbol_well_known("iterator"),
+                xt_closure_new((void *)xt_headers_iterator, 0, NULL));
   return proto;
 }
 

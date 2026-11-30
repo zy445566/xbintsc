@@ -106,6 +106,16 @@ static xt_value xt_stream_write(FILE *stream, int32_t argc, xt_value *argv) {
     if (text) fputs(text, stream);
     fflush(stream);
   }
+  /* `write(chunk[, encoding][, callback])`: Node calls the callback once the
+   * chunk is written, asynchronously. Code that awaits the callback — the
+   * coding-agent's stdout flush wraps it in a promise — would otherwise wait
+   * forever, so a process that printed its answer never exits. */
+  for (int32_t i = 1; i < argc; i++) {
+    if (XT_IS_FUNCTION(argv[i])) {
+      xt_queue_microtask(1, &argv[i]);
+      break;
+    }
+  }
   return xt_bool(1);
 }
 

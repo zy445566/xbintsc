@@ -33,6 +33,15 @@ static xt_re_node *xt_re_new_class(const unsigned char *bits) {
   return n;
 }
 
+/** A single code point atom (`\uXXXX`, `\xHH`) that matches the code point's
+ *  UTF-8 bytes as one unit, so the byte-oriented matcher advances 1-4 bytes. */
+static xt_re_node *xt_re_new_seq(unsigned int cp) {
+  xt_re_node *n = xt_re_new_node(XT_RE_SEQ);
+  if (!n) return NULL;
+  n->seqLen = xt_re_encode_utf8(cp, n->seq);
+  return n;
+}
+
 static void xt_re_push_piece(xt_re_concat *c, xt_re_node *node, int quant, int lazy, int min,
                              int max) {
   if (c->count == c->capacity) {
@@ -87,13 +96,79 @@ static xt_re_node *xt_re_parse_escape(xt_re_parser *p) {
   if (c == 'f') return xt_re_new_char('\f');
   if (c == 'v') return xt_re_new_char('\v');
   if (c == '0') return xt_re_new_char('\0');
+  if (c == 'u' || c == 'x') {
+    size_t index = p->i;
+    unsigned int cp = 0;
+    if (xt_re_parse_hex(p->s, &index, c == 'u' ? 4 : 2, &cp)) {
+      p->i = index;
+      return xt_re_new_seq(cp);
+    }
+    /* Not enough hex digits: JavaScript treats `\u`/`\x` as a literal
+     * `u`/`x`, leaving the following characters to be parsed normally. */
+    return xt_re_new_char((unsigned char)c);
+  }
   return xt_re_new_char((unsigned char)c);
+}
+
+/** Parse one class member: `\n`/`\t`/`\r`/`\f`/`\v`/`\0`, `\uXXXX`, `\xHH`,
+ *  or a literal UTF-8 code point. The caller handles the predefined classes
+ *  (`\d`, `\w`, `\s`, …) because they expand to more than one member. */
+static void xt_re_parse_class_member(xt_re_parser *p, unsigned int *cp) {
+  if (p->s[p->i] == '\\' && p->s[p->i + 1]) {
+    char e;
+    p->i++;
+    e = p->s[p->i++];
+    if (e == 'n') {
+      *cp = '\n';
+      return;
+    }
+    if (e == 't') {
+      *cp = '\t';
+      return;
+    }
+    if (e == 'r') {
+      *cp = '\r';
+      return;
+    }
+    if (e == 'f') {
+      *cp = '\f';
+      return;
+    }
+    if (e == 'v') {
+      *cp = '\v';
+      return;
+    }
+    if (e == '0') {
+      *cp = 0;
+      return;
+    }
+    if (e == 'u' || e == 'x') {
+      size_t index = p->i;
+      unsigned int value = 0;
+      if (xt_re_parse_hex(p->s, &index, e == 'u' ? 4 : 2, &value)) {
+        p->i = index;
+        *cp = value;
+        return;
+      }
+      *cp = (unsigned char)e;
+      return;
+    }
+    *cp = (unsigned char)e;
+    return;
+  }
+  {
+    size_t start = p->i;
+    int width = xt_re_decode_utf8(p->s, strlen(p->s), p->i, cp);
+    if (*cp == 0xFFFFFFFFu) *cp = (unsigned char)p->s[start];
+    p->i += (size_t)width;
+  }
 }
 
 static xt_re_node *xt_re_parse_class(xt_re_parser *p) {
   unsigned char bits[32];
   int negate = 0;
   int first = 1;
+  xt_re_charset *set = NULL;
   xt_re_node *n;
 
   memset(bits, 0, sizeof(bits));
@@ -103,42 +178,70 @@ static xt_re_node *xt_re_parse_class(xt_re_parser *p) {
     p->i++;
   }
   while (p->s[p->i] && (p->s[p->i] != ']' || first)) {
-    unsigned char lo;
+    unsigned int lo = 0;
+    unsigned int hi = 0;
+    int have_hi = 0;
     first = 0;
     if (p->s[p->i] == '\\' && p->s[p->i + 1]) {
-      char e;
-      p->i++;
-      e = p->s[p->i++];
-      if (xt_re_add_predefined(bits, e)) continue;
-      if (e == 'n') lo = '\n';
-      else if (e == 't') lo = '\t';
-      else if (e == 'r') lo = '\r';
-      else if (e == 'f') lo = '\f';
-      else if (e == 'v') lo = '\v';
-      else lo = (unsigned char)e;
-    } else {
-      lo = (unsigned char)p->s[p->i++];
+      char e = p->s[p->i + 1];
+      if (e == 'd' || e == 'D' || e == 'w' || e == 'W' || e == 's' || e == 'S') {
+        p->i += 2;
+        xt_re_add_predefined(bits, e);
+        continue;
+      }
     }
+    xt_re_parse_class_member(p, &lo);
     if (p->s[p->i] == '-' && p->s[p->i + 1] && p->s[p->i + 1] != ']') {
-      unsigned char hi;
       p->i++; /* consume '-' */
-      hi = (unsigned char)p->s[p->i++];
-      xt_re_add_range(bits, lo, hi);
+      xt_re_parse_class_member(p, &hi);
+      have_hi = 1;
+    }
+    if (have_hi) {
+      if (lo < 0x80 && hi < 0x80) {
+        xt_re_add_range(bits, (unsigned char)lo, (unsigned char)hi);
+      } else {
+        if (!set) set = xt_re_charset_new();
+        if (!set || !xt_re_charset_add_range(set, lo, hi)) {
+          xt_re_charset_free(set);
+          p->error = 1;
+          return NULL;
+        }
+      }
+    } else if (lo < 0x80) {
+      xt_re_set_bit(bits, (unsigned char)lo);
     } else {
-      xt_re_set_bit(bits, lo);
+      if (!set) set = xt_re_charset_new();
+      if (!set || !xt_re_charset_add_cp(set, lo)) {
+        xt_re_charset_free(set);
+        p->error = 1;
+        return NULL;
+      }
     }
   }
   if (p->s[p->i] != ']') {
+    xt_re_charset_free(set);
     p->error = 1;
     return NULL;
   }
   p->i++;
-  if (negate) {
-    int c;
-    for (c = 0; c < 32; c++) bits[c] = (unsigned char)~bits[c];
+  if (!set) {
+    if (negate) {
+      int c;
+      for (c = 0; c < 32; c++) bits[c] = (unsigned char)~bits[c];
+    }
+    n = xt_re_new_class(bits);
+    if (!n) p->error = 1;
+    return n;
   }
-  n = xt_re_new_class(bits);
-  if (!n) p->error = 1;
+  set->negate = negate;
+  memcpy(set->bits, bits, 32);
+  n = xt_re_new_node(XT_RE_CHARSET);
+  if (!n) {
+    xt_re_charset_free(set);
+    p->error = 1;
+    return NULL;
+  }
+  n->charset = set;
   return n;
 }
 

@@ -15,7 +15,12 @@ enum {
   XT_RE_CLASS,
   XT_RE_BOL,
   XT_RE_EOL,
-  XT_RE_GROUP
+  XT_RE_GROUP,
+  /** One code point's UTF-8 bytes, for `\uXXXX`/`\xHH` atoms. */
+  XT_RE_SEQ,
+  /** A character class that contains code points outside ASCII (or a range
+   *  that leaves ASCII), so it cannot be a 256-bit byte bitmap. */
+  XT_RE_CHARSET
 };
 
 /* Quantifiers. */
@@ -35,12 +40,33 @@ enum {
 
 typedef struct xt_re_alt xt_re_alt;
 
+/** Inclusive code-point range inside an XT_RE_CHARSET. */
+typedef struct {
+  unsigned int lo;
+  unsigned int hi;
+} xt_re_cp_range;
+
+/** Class members that do not fit the byte bitmap: exact code points and
+ *  code-point ranges. `bits` still holds the ASCII members (and predefined
+ *  classes), so the common path stays a bitmap lookup. */
+typedef struct {
+  unsigned char bits[32];
+  unsigned int *cps;
+  int cpCount;
+  xt_re_cp_range *ranges;
+  int rangeCount;
+  int negate;
+} xt_re_charset;
+
 typedef struct {
   int type;
   unsigned char ch;
   unsigned char *classbits; /* 256 bits == 32 bytes, for XT_RE_CLASS */
   xt_re_alt *group;         /* for XT_RE_GROUP */
   int groupIndex;           /* 1-based capture number, for XT_RE_GROUP */
+  unsigned char seq[4];     /* UTF-8 bytes, for XT_RE_SEQ */
+  int seqLen;
+  xt_re_charset *charset;   /* for XT_RE_CHARSET */
 } xt_re_node;
 
 typedef struct {

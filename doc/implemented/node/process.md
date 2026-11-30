@@ -58,6 +58,12 @@ argument.
 falling back to `COLUMNS`/`LINES` and then 80x24; they are read once when the
 object is created.
 
+On Windows a `write()` to a console handle converts the UTF-8 text to UTF-16 and
+calls `WriteConsoleW` (as Node/libuv do), so the console's output code page never
+decodes the bytes: box-drawing and CJK text are correct without `chcp`. Pipes and
+files still receive UTF-8 bytes. Console output also enables
+`ENABLE_VIRTUAL_TERMINAL_PROCESSING`, so ANSI escapes are interpreted.
+
 `process.stdin` is a cached EventEmitter:
 
 | Member | Notes |
@@ -73,6 +79,11 @@ A blocking read runs on the async I/O worker pool (the reactor's `select(2)`
 cannot watch a console or a pipe on Windows), and its completion — which runs on
 the main thread — decodes the bytes and emits `data` with a string chunk of at
 most 4096 bytes. End of input emits `end` and then `close`.
+
+On Windows, a program whose stdin is a console switches the console input code
+page to UTF-8 for its lifetime (the previous page is restored on exit), so typed
+CJK characters arrive as UTF-8 bytes and decode correctly. Piped stdin is
+unaffected.
 
 Raw mode flips the console into `ENABLE_VIRTUAL_TERMINAL_INPUT` (Windows) or a
 `termios` raw mode (POSIX) so a TUI receives escape sequences per keystroke

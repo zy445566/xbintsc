@@ -70,7 +70,8 @@
 - `RegExp` 在所有宿主上都使用运行时自带的 POSIX ERE 兼容匹配器（`regcomp` / `regexec` 风格），因此结果不依赖平台 libc。捕获组可经 `exec` / `match` / `replace` / `split` / `search` 使用。
 - 量词支持 `*`、`+`、`?` 以及计数形式 `{n}`、`{n,}`、`{n,m}`（可带惰性 `?` 后缀）。`{x}`、`{,2}` 这类畸形花括号组保持字面量，与 JavaScript 一致；`{2,1}` 这类倒置范围同样按字面量处理，而不是报错。
 - JavaScript 正则先翻译给匹配器（`\d`/`\w`/`\s` → 字符类、`(?:` → 捕获组、控制字符转义 → 字面量）。其余转义都是**字面字符**并保留反斜杠，因此 `\[`、`\]`、`\(`、`\.`、`\+` 匹配对应字符而不会开启语法：`"[ i ]".replace(/\[\s*i\s*\]/g, "Z")` 与 Node 一致。three.js 的 `unrollLoops` 正依赖这个形状。
-- 匹配按字节进行，且 `/g` / `/y` 的 `lastIndex` 不被读取 —— 见[运行时偏差](../unimplemented/deviations.md)。
+- `\uXXXX` 与 `\xHH` 会解码为对应码点，普通原子（`/\u4e2d/`）和字符类内部（`/[\u0e33\u0eb3]/`）都支持。含非 ASCII 成员（或跨出 ASCII 的码点范围）的字符类会整体匹配该成员的 UTF-8 序列；引擎不会再把它误当成字面字母 `u`、`0`、`e`、`3`。
+- `.` 与纯 ASCII 字符类仍按字节匹配，`/g` / `/y` 的 `lastIndex` 也不被读取 —— 见[运行时偏差](../unimplemented/deviations.md)。
 
 ## Symbol
 

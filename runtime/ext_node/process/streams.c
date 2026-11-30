@@ -45,6 +45,10 @@
 /** Bytes requested per stdin read; also the largest chunk a `data` event sees. */
 #define XT_STDIN_CHUNK 4096
 
+/* Defined in the core runtime (`xt_io/console.inc`): UTF-8 for pipes and files,
+ * UTF-16 via WriteConsoleW for Windows console handles. */
+void xt_write_console_utf8(FILE *stream, const char *bytes, size_t length);
+
 static xt_value xt_stream_stdout = 0;
 static xt_value xt_stream_stderr = 0;
 static xt_value xt_stream_stdin = 0;
@@ -102,9 +106,8 @@ static int xt_stream_rows(FILE *stream) {
 
 static xt_value xt_stream_write(FILE *stream, int32_t argc, xt_value *argv) {
   if (argc > 0) {
-    const char *text = xt_string_data(xt_to_string(argv[0]));
-    if (text) fputs(text, stream);
-    fflush(stream);
+    xt_string *text = xt_as_string(xt_to_string(argv[0]));
+    if (text) xt_write_console_utf8(stream, xt_string_bytes(text), (size_t)text->length);
   }
   /* `write(chunk[, encoding][, callback])`: Node calls the callback once the
    * chunk is written, asynchronously. Code that awaits the callback — the

@@ -54,6 +54,12 @@
 控制台窗口（Windows）或 `TIOCGWINSZ`（POSIX），否则回退到 `COLUMNS`/`LINES`
 和 80x24；它们是创建对象时的快照。
 
+Windows 上写入控制台句柄时，`write()` 会把 UTF-8 文本转成 UTF-16 并调用
+`WriteConsoleW`（与 Node/libuv 一致），因此控制台输出代码页不会再解码这些
+字节：框线、中文等无需 `chcp` 即可正确显示。管道和文件仍写 UTF-8 字节。
+控制台输出还会开启 `ENABLE_VIRTUAL_TERMINAL_PROCESSING`，ANSI 转义会被
+正常解释。
+
 `process.stdin` 同样是缓存的事件发射器：
 
 | 成员 | 说明 |
@@ -68,6 +74,10 @@
 阻塞读取运行在异步 I/O 线程池上（Windows 的 `select(2)` 无法监听控制台或管道），
 完成后回到主线程把字节解码成字符串，以不超过 4096 字节的块通过 `data` 事件发出。
 输入结束先发 `end`，再发 `close`。
+
+在 Windows 上，stdin 是控制台时，程序运行期间会把控制台输入代码页切换为 UTF-8，
+退出时恢复原来的代码页；因此输入的中文会以 UTF-8 字节到达并正确解码。管道输入不受
+影响。
 
 raw 模式在 Windows 上打开 `ENABLE_VIRTUAL_TERMINAL_INPUT`，在 POSIX 上使用
 `termios` raw 模式，这样 TUI 每次按键就能收到转义序列，而不是按行缓冲的文本。

@@ -6,7 +6,7 @@
 
 | 项 | 偏差 |
 | --- | --- |
-| 正则按字节匹配 | 引擎按 UTF-8 字节匹配：多字节字面量仍可匹配，但 `.` 与字符类每次只消费一个字节（`\d`/`\w` 仍是 ASCII）。`exec` / `search` / 替换回调返回的偏移会转换为 UTF-16 码元 |
+| 正则按字节匹配 | 引擎按 UTF-8 字节匹配：多字节字面量、`\uXXXX`/`\xHH` 原子与非 ASCII 字符类成员会消费完整码点，但 `.` 每次只消费一个字节，ASCII 字符类（`\d`/`\w`）仍是 ASCII。`exec` / `search` / 替换回调返回的偏移会转换为 UTF-16 码元 |
 | 全局正则 `lastIndex` | `/g`、`/y` 正则的 `test` / `exec` 不推进也不读取调用方设置的 `lastIndex` |
 | `URL` 解析器 | 只读 WHATWG 子集：未实现路径百分号编码、IDNA、setter 与 `searchParams` 实时联动；无协议引用按工作目录解析为 `file:` URL |
 | `String.normalize` | 未实现 |

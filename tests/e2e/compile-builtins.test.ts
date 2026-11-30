@@ -127,6 +127,31 @@ describeE2E("end-to-end built-in library", (harness) => {
     );
   });
 
+  it("supports \\uXXXX and \\xHH escapes, including inside character classes", () => {
+    /* The matcher is byte-oriented, so a class with a non-ASCII member must
+     * match that member's whole UTF-8 sequence. Treating `\u0e33` as `u` plus
+     * the hex digits silently matched ordinary letters (pi-tui's
+     * normalizeTerminalOutput then rewrote every `e`/`u`/`b`/`3`/`0`). */
+    const source = `
+      console.log(/[\\u0e33\\u0eb3]/.test("u0e33"), /[\\u0e33\\u0eb3]/.test("\\u0eb3"));
+      console.log(/\\u4e2d/.test("中"), /[\\u4e2d\\u6587]/.test("文"), /[\\u4e2d\\u6587]/.test("x"));
+      console.log(/[^\\u0e33]/.test("\\u0e33"), /[^\\u0e33]/.test("\\u0eb3"));
+      console.log(/[\\x41-\\x5a]/.test("M"), /[\\x41-\\x5a]/.test("m"), /\\x41/.test("A"));
+      console.log("a\\u0eb3b".replace(/[\\u0e33\\u0eb3]/g, "X"));
+      console.log("Trust project extensions".replace(/[\\u0e33\\u0eb3]/g, "X"));
+    `;
+    expect(runProgram(source)).toBe(
+      [
+        "false true",
+        "true true false",
+        "false true",
+        "true false true",
+        "aXb",
+        "Trust project extensions",
+      ].join("\n"),
+    );
+  });
+
   it("accepts any arity for Math.hypot", () => {
     /* ECMA-262 21.3.2.18: every argument participates, a NaN wins, and a
      * translation unit that only forwarded two arguments silently dropped the

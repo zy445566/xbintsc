@@ -22,4 +22,7 @@ runtime/lib/
 # Fetched third-party sources and build trees (`npm run vendor`, `npm run gui`,
 # `npm run media`, `npm run tls`). Nothing under vendor/ is committed.
 vendor/
+# CI-only tool cache: another copy of an installed tool that CI can reuse
+# across runs (currently GNU make for the Windows media build). Never committed.
+.ci/
 package.json.gz

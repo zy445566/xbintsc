@@ -115,10 +115,13 @@
   `scripts/setup-vs-toolchain.ps1`, which imports the same Visual Studio
   `vcvarsall` environment and bundled LLVM a local build uses (no separate
   Chocolatey LLVM). For the media build the action also installs GNU make
-  through Chocolatey and points `xbintsc_MAKE` at it; the FFmpeg source and the
-  installed `vendor/ffmpeg-build-msvc/dist` prefix are cached by script hash.
-  The configure/make tree itself is not cached (absolute paths and compiler
-  options from another machine).
+  through Chocolatey and points `xbintsc_MAKE` at it; the unpacked tool is
+  cached under `.ci/gnu-make`, so the package is downloaded once and a cache hit
+  skips Chocolatey. The Visual Studio installation itself is never cached: it
+  comes with the runner image and the script only probes it. The FFmpeg source
+  and the installed `vendor/ffmpeg-build-msvc/dist` prefix are cached by script
+  hash. The configure/make tree itself is not cached (absolute paths and
+  compiler options from another machine).
 - The existing cache fingerprint already hashes `nativeObjects()` contents and
   `runtimeSources()` content, so rebuilding either archive invalidates cached
   binaries automatically.

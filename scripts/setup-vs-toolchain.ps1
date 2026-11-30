@@ -25,6 +25,10 @@
 .PARAMETER InstallMake
   Install GNU make through Chocolatey (the FFmpeg media build needs it). Only
   used by CI; a local developer already has a native GNU make on PATH.
+
+  In GitHub Actions the installed tree is kept in `.ci/gnu-make` so the job can
+  cache it (`.github/actions/vs-toolchain`) and skip Chocolatey next time. A
+  cache hit is used as-is; anything found there wins over installing again.
 #>
 [CmdletBinding()]
 param(
@@ -43,6 +47,42 @@ function Write-GitHubPath([string]$path) {
   if ($env:GITHUB_PATH) {
     $path | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
   }
+}
+
+# GNU make is the only tool this script installs: Chocolatey unpacks the package
+# into `$env:ProgramData\chocolatey\lib\make\tools`. CI caches that tree in
+# `.ci/gnu-make` (see `.github/actions/vs-toolchain`), so these two helpers are
+# the only place that knows how Chocolatey laid the package out. The copy carries
+# `make.exe`'s sibling DLLs with it, which is why it is the whole `tools`
+# directory and not just the executable.
+function Find-GnuMake([string]$root) {
+  if (-not (Test-Path $root)) { return $null }
+  $found = Get-ChildItem -Path $root -Recurse -Filter make.exe -File -ErrorAction SilentlyContinue |
+    Select-Object -First 1
+  if ($found) { return $found.FullName }
+  return $null
+}
+
+function Save-GnuMake([string]$cacheDir) {
+  # Prefer the package directory that actually holds make.exe, so an unrelated
+  # `make*` package left on the image cannot shadow the one just installed.
+  $lib = Join-Path $env:ProgramData "chocolatey\lib"
+  $package = Get-ChildItem -Path $lib -Directory -Filter "make*" -ErrorAction SilentlyContinue |
+    Where-Object { Find-GnuMake $_.FullName } |
+    Sort-Object Name |
+    Select-Object -First 1
+  if (-not $package) {
+    throw "choco install make reported success, but no package under $lib contains a make.exe to cache."
+  }
+  # `tools/` is where Chocolatey unpacks a package; the package root is a
+  # fallback so an update that ships differently is cached instead of failing.
+  $tree = Join-Path $package.FullName "tools"
+  if (-not (Test-Path $tree)) { $tree = $package.FullName }
+  New-Item -ItemType Directory -Force -Path $cacheDir | Out-Null
+  Copy-Item -Path (Join-Path $tree "*") -Destination $cacheDir -Recurse -Force
+  $make = Find-GnuMake $cacheDir
+  if (-not $make) { throw "Copied $tree to $cacheDir but found no make.exe in it." }
+  return $make
 }
 
 # 1. Find Visual Studio with the C++ tools for this machine's architecture.
@@ -125,25 +165,37 @@ Write-GitHubPath $llvmBin
 
 # 5. Optional: GNU make for FFmpeg's configure (media archive only).
 if ($InstallMake) {
-  if ($env:GITHUB_ACTIONS) {
+  # Resolve it without the network first: CI restores `.ci/gnu-make` from the
+  # cache above, so a hit never runs Chocolatey again.
+  $makeCache = Join-Path (Split-Path -Parent $PSScriptRoot) ".ci/gnu-make"
+  $makePath = Find-GnuMake $makeCache
+  $makeSource = "cache"
+
+  if (-not $makePath -and $env:GITHUB_ACTIONS) {
     choco install make --no-progress -y
     if ($LASTEXITCODE -ne 0) { throw "choco install make failed" }
-    $makePath = "C:\ProgramData\chocolatey\bin\make.exe"
-    if (-not (Test-Path $makePath)) { throw "GNU make was not installed at $makePath" }
-  } else {
+    $makePath = Save-GnuMake $makeCache
+    $makeSource = "chocolatey"
+  }
+
+  if (-not $makePath) {
     $makeCommand = Get-Command make -ErrorAction SilentlyContinue
     if (-not $makeCommand) {
       throw "GNU make not found; install it (choco install make) or run without -InstallMake."
     }
     $makePath = $makeCommand.Source
+    $makeSource = "PATH"
   }
+
   $env:xbintsc_MAKE = $makePath
   Write-GitHubEnv "xbintsc_MAKE" $makePath
+  # Keep plain `make` resolvable for later steps, like the Chocolatey shim was.
+  Write-GitHubPath (Split-Path -Parent $makePath)
   $makeVersion = (& $makePath --version | Select-Object -First 1).Trim()
   if ($makeVersion -notmatch "GNU Make") {
     throw "$makePath is not GNU make: $makeVersion"
   }
-  Write-Host "make         : $makePath ($makeVersion)"
+  Write-Host "make         : $makePath ($makeVersion, from $makeSource)"
 }
 
 Write-Host "Visual Studio: $vsPath"

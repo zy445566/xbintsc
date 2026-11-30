@@ -5,6 +5,11 @@ name: Visual Studio toolchain
 # `scripts/setup-vs-toolchain.ps1`. No standalone/Chocolatey LLVM is installed,
 # so the driver, CMake, the GUI asset build and FFmpeg's clang-cl build all see
 # one `clang` and one MSVC CRT.
+#
+# The Visual Studio installation itself comes with the runner image, so it is
+# not cached: the script probes it and exports paths that are valid only on this
+# machine. The one thing it *does* install is GNU make for FFmpeg's configure
+# (`choco install make`), and that download is cached here.
 description: Import the Visual Studio MSVC environment and its bundled LLVM
 
 inputs:
@@ -16,6 +21,24 @@ inputs:
 runs:
   using: composite
   steps:
+    # `choco install make` is the only network step in this action: it downloads
+    # the package and unpacks it (10-20 s) on every job that builds the media
+    # archive. Cache the unpacked tree instead. `scripts/setup-vs-toolchain.ps1`
+    # copies the package's `tools/` directory here, sibling DLLs included, and
+    # prefers it over Chocolatey, so a hit skips the install entirely.
+    #
+    # The key is a fixed version (`-v1`) and not a hash of anything: GNU make is
+    # frozen at whatever version first filled the entry, so bump the suffix to
+    # pull a newer one. The architecture condition mirrors the script, which only
+    # installs make for x64 (FFmpeg's arm64 MSVC build is not validated yet) —
+    # without it, a miss would try to save a path arm64 never creates.
+    - name: Cache GNU make
+      if: inputs.make == 'true' && runner.arch == 'X64'
+      uses: actions/cache@v5
+      with:
+        path: ${{ github.workspace }}/.ci/gnu-make
+        key: gnu-make-windows-${{ runner.arch }}-v1
+
     - name: Set up the Visual Studio toolchain
       shell: pwsh
       run: |

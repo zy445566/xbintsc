@@ -93,8 +93,10 @@
 - Windows CI 通过 `.github/actions/vs-toolchain` →
   `scripts/setup-vs-toolchain.ps1` 使用与本地构建相同的 Visual Studio
   `vcvarsall` 环境和自带的 LLVM（不再单独安装 Chocolatey LLVM）。媒体构建时该
-  action 还会通过 Chocolatey 安装 GNU make 并把 `xbintsc_MAKE` 指向它；FFmpeg
-  源码与已安装的 `vendor/ffmpeg-build-msvc/dist` 前缀按脚本哈希缓存。
+  action 还会通过 Chocolatey 安装 GNU make 并把 `xbintsc_MAKE` 指向它；解包后的
+  工具缓存在 `.ci/gnu-make`，因此安装包只会下载一次，命中缓存时完全跳过
+  Chocolatey。Visual Studio 安装本身从不缓存：它随 runner 镜像提供，脚本只做探测。
+  FFmpeg 源码与已安装的 `vendor/ffmpeg-build-msvc/dist` 前缀按脚本哈希缓存。
   configure/make 构建树本身不缓存（其中记录了另一台机器的绝对路径与编译选项）。
 - 现有的缓存指纹已经会对 `nativeObjects()` 的内容与 `runtimeSources()` 的内容
   做哈希，因此重建任一归档都会自动使缓存二进制失效。

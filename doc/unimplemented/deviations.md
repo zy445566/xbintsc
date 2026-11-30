@@ -6,7 +6,7 @@ These features **compile and run**, but the result does not fully match ECMAScri
 
 | Item | Deviation |
 | --- | --- |
-| RegExp byte-oriented matching | The engine matches UTF-8 bytes: literal multi-byte text works, but `.` and character classes consume one byte per repetition (`\d` / `\w` stay ASCII). Offsets returned by `exec` / `search` / replacement callbacks are converted to UTF-16 code units |
+| RegExp byte-oriented matching | The engine matches UTF-8 bytes: literal multi-byte text, `\uXXXX`/`\xHH` atoms and non-ASCII class members consume a whole code point, but `.` consumes one byte per repetition and ASCII classes (`\d` / `\w`) stay ASCII. Offsets returned by `exec` / `search` / replacement callbacks are converted to UTF-16 code units |
 | Global RegExp `lastIndex` | `test` / `exec` do not advance or honour a caller-set `lastIndex` for `/g` / `/y` regexes |
 | `URL` parser | Read-only WHATWG subset: no path percent-encoding, IDNA, setters or live `searchParams`; a reference with no scheme resolves against the working directory as a `file:` URL |
 | String `normalize` | Not implemented |

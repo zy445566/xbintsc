@@ -24,6 +24,7 @@ static void xt_re_free_alt(xt_re_alt *alt);
 static void xt_re_free_node(xt_re_node *n) {
   if (!n) return;
   if (n->type == XT_RE_GROUP) xt_re_free_alt(n->group);
+  if (n->type == XT_RE_CHARSET) xt_re_charset_free(n->charset);
   free(n->classbits);
   free(n);
 }
@@ -57,6 +58,36 @@ static int xt_re_class_match(const unsigned char *bits, unsigned char c, int ica
   return 0;
 }
 
+/** Membership test for a class that contains code points outside ASCII. */
+static int xt_re_charset_match(const xt_re_charset *set, unsigned int cp, int icase) {
+  int i;
+  int in_set = 0;
+  /* A match may start in the middle of a UTF-8 sequence (the engine is
+   * byte-oriented). Such a byte is not a character, so a negated class must
+   * not match it — otherwise `[^\u0e33]` would match the tail of U+0E33. */
+  if (cp == 0xFFFFFFFFu) return 0;
+  if (cp < 0x80) {
+    in_set = xt_re_class_match(set->bits, (unsigned char)cp, icase);
+  }
+  if (!in_set) {
+    for (i = 0; i < set->cpCount; i++) {
+      if (set->cps[i] == cp) {
+        in_set = 1;
+        break;
+      }
+    }
+  }
+  if (!in_set) {
+    for (i = 0; i < set->rangeCount; i++) {
+      if (cp >= set->ranges[i].lo && cp <= set->ranges[i].hi) {
+        in_set = 1;
+        break;
+      }
+    }
+  }
+  return in_set != set->negate;
+}
+
 static int xt_re_match_alt(xt_re_alt *alt, const xt_re_input *in, size_t pos,
                            xt_re_cont cont, void *ctx, const xt_re_cap *caps);
 
@@ -83,6 +114,16 @@ static int xt_re_match_atom(xt_re_node *node, const xt_re_input *in, size_t pos,
       if (pos < in->len && xt_re_char_eq(in, (unsigned char)in->text[pos], node->ch))
         return cont(ctx, pos + 1, caps);
       return 0;
+    case XT_RE_SEQ:
+      if (node->seqLen == 1) {
+        if (pos < in->len && xt_re_char_eq(in, (unsigned char)in->text[pos], node->seq[0]))
+          return cont(ctx, pos + 1, caps);
+        return 0;
+      }
+      if (pos + (size_t)node->seqLen <= in->len &&
+          memcmp(in->text + pos, node->seq, (size_t)node->seqLen) == 0)
+        return cont(ctx, pos + (size_t)node->seqLen, caps);
+      return 0;
     case XT_RE_ANY:
       if (pos < in->len && in->text[pos] != '\n') return cont(ctx, pos + 1, caps);
       return 0;
@@ -90,6 +131,15 @@ static int xt_re_match_atom(xt_re_node *node, const xt_re_input *in, size_t pos,
       if (pos < in->len && xt_re_class_match(node->classbits, (unsigned char)in->text[pos], in->icase))
         return cont(ctx, pos + 1, caps);
       return 0;
+    case XT_RE_CHARSET: {
+      unsigned int cp;
+      int width;
+      if (pos >= in->len) return 0;
+      width = xt_re_decode_utf8(in->text, in->len, pos, &cp);
+      if (xt_re_charset_match(node->charset, cp, in->icase))
+        return cont(ctx, pos + (size_t)width, caps);
+      return 0;
+    }
     case XT_RE_BOL:
       return (pos == 0 || (in->multiline && pos > 0 && in->text[pos - 1] == '\n'))
                  ? cont(ctx, pos, caps)

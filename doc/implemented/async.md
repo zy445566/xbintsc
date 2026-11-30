@@ -2,7 +2,7 @@
 
 > Part of [Implemented syntax and features](../implemented.md) · [简体中文](../zh-CN/implemented/async.md)
 
-Location: `runtime/xt_async.c`, `runtime/xt_coroutine.c`, `runtime/xt_promise.c`,
+Location: `runtime/xt_async.c`, `runtime/xt_coroutine.c`, `runtime/xt_promise.c`, `runtime/xt_promise_static.c`,
 `runtime/xt_generator.c`, `runtime/xt_loop.c`, `runtime/xt_async_io.c`,
 `runtime/xt_performance.c`.
 
@@ -11,7 +11,8 @@ Location: `runtime/xt_async.c`, `runtime/xt_coroutine.c`, `runtime/xt_promise.c`
 - `async` closures are marked with `xt_function_set_async`; calling one runs the body on a stackful coroutine (`xt_coroutine.c`, `xt_async.c`) and immediately returns a promise.
 - The body runs synchronously until the first `await` of a pending promise, then suspends; settlement queues a microtask that resumes the coroutine.
 - An exception that escapes the body rejects that promise instead of throwing synchronously.
-- `await` on a non-promise or settled promise keeps the synchronous fast path and raises on rejection.
+- `await` on a non-promise or settled promise keeps the synchronous fast path and raises on rejection. A **thenable** (an object or function with a callable `then`) is adopted through the specification's `PromiseResolve`: `await client.responses.create(...)` settles on whatever the SDK's `APIPromise` resolves to, and a rejecting thenable throws inside the awaiting function.
+- Promise resolution adopts thenables everywhere, not just in `await`: a `.then`/`.catch`/`finally` handler or an `async` function that returns a thenable chains to it. Resolving a promise with itself rejects it with `Chaining cycle detected for promise #<Promise>`.
 - Each `async` call owns a private stack and swaps its `try` frame stack and GC stack region, so `await` survives `try`/`finally`, loops and closures. A promise settled from a timer, a socket callback, an offloaded file operation or another coroutine resumes the suspended body on the microtask queue.
 
 ## async generators

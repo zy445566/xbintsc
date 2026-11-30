@@ -17,7 +17,9 @@
 
 typedef struct xt_promise xt_promise;
 
-typedef struct {
+typedef struct xt_reaction xt_reaction;
+
+struct xt_reaction {
   xt_promise *promise;
   xt_value on_fulfilled;
   xt_value on_rejected;
@@ -25,7 +27,15 @@ typedef struct {
   /* Non-NULL for an `async` coroutine waiting on this promise. Such a reaction
    * has no handlers: running it resumes the coroutine instead. */
   void *async;
-} xt_reaction;
+  /* Non-NULL for a thenable-adoption job: the reaction has no source promise,
+   * and running it calls `then_fn` (the thenable's `then`) with the resolving
+   * callbacks of `result`. This is the specification's
+   * NewPromiseResolveThenableJob, so `Promise.resolve(thenable)` and a `.then`
+   * handler that returns a thenable both adopt its eventual value. */
+  void (*job)(xt_reaction *reaction);
+  xt_value thenable;
+  xt_value then_fn;
+};
 
 struct xt_promise {
   xt_header header;
@@ -70,6 +80,28 @@ static xt_promise *xt_as_promise(xt_value value) {
 static xt_value xt_promise_value(xt_promise *promise) {
   return XT_FROM_PTR(XT_TAG_OBJECT, promise);
 }
+
+/* One zeroed reaction. Every field is set explicitly so a thenable job, a
+ * `.then` registration and a coroutine waiter share one allocation path. */
+static xt_reaction *xt_reaction_new(void) {
+  xt_reaction *reaction = (xt_reaction *)malloc(sizeof(xt_reaction));
+  if (!reaction) abort();
+  reaction->promise = NULL;
+  reaction->on_fulfilled = XT_UNDEFINED;
+  reaction->on_rejected = XT_UNDEFINED;
+  reaction->result = NULL;
+  reaction->async = NULL;
+  reaction->job = NULL;
+  reaction->thenable = XT_UNDEFINED;
+  reaction->then_fn = XT_UNDEFINED;
+  return reaction;
+}
+
+/* Declared here because the thenable job (below) builds the resolving
+ * callbacks that are defined with the C-callable helpers further down. */
+static xt_value xt_promise_resolve_cb(xt_value thisValue, xt_value env, int32_t argc, xt_value *argv);
+static xt_value xt_promise_reject_cb(xt_value thisValue, xt_value env, int32_t argc, xt_value *argv);
+static xt_value xt_make_callback(xt_code_fn fn, xt_value promiseValue);
 
 /* -- unhandled rejections ------------------------------------------------- */
 /*
@@ -145,11 +177,13 @@ static void xt_promise_gc_scan_roots(void) {
   for (uint32_t i = xt_microtask_head; i < xt_microtask_count; i++) {
     xt_reaction *reaction = xt_microtasks[i];
     if (!reaction) continue;
-    xt_gc_mark_header((xt_header *)reaction->promise);
+    if (reaction->promise) xt_gc_mark_header((xt_header *)reaction->promise);
     xt_gc_mark_value(reaction->on_fulfilled);
     xt_gc_mark_value(reaction->on_rejected);
-    xt_gc_mark_header((xt_header *)reaction->result);
+    if (reaction->result) xt_gc_mark_header((xt_header *)reaction->result);
     if (reaction->async) xt_gc_mark_header((xt_header *)reaction->async);
+    xt_gc_mark_value(reaction->thenable);
+    xt_gc_mark_value(reaction->then_fn);
   }
   /* Pending rejections are reported by identity, and the reason must survive
    * long enough to be printed. */
@@ -169,11 +203,13 @@ void xt_promise_gc_trace(xt_header *header) {
   for (uint32_t i = 0; i < promise->reaction_count; i++) {
     xt_reaction *reaction = promise->reactions[i];
     if (!reaction) continue;
-    xt_gc_mark_header((xt_header *)reaction->promise);
+    if (reaction->promise) xt_gc_mark_header((xt_header *)reaction->promise);
     xt_gc_mark_value(reaction->on_fulfilled);
     xt_gc_mark_value(reaction->on_rejected);
-    xt_gc_mark_header((xt_header *)reaction->result);
+    if (reaction->result) xt_gc_mark_header((xt_header *)reaction->result);
     if (reaction->async) xt_gc_mark_header((xt_header *)reaction->async);
+    xt_gc_mark_value(reaction->thenable);
+    xt_gc_mark_value(reaction->then_fn);
   }
 }
 
@@ -189,32 +225,92 @@ void xt_promise_gc_release(xt_header *header) {
 
 static void xt_promise_settle(xt_promise *promise, int state, xt_value value);
 
+/* Runs a queued thenable-adoption job: `thenable.then(resolve, reject)` with
+ * the resolving callbacks of `result`, exactly like the specification's
+ * NewPromiseResolveThenableJob. A `then` that throws rejects `result`; a
+ * resolving callback that hands over another thenable enqueues a new job. */
+static void xt_promise_thenable_job(xt_reaction *reaction) {
+  xt_promise *result = reaction->result;
+  if (!result || result->state != XT_PROMISE_PENDING) return;
+  xt_value args[2];
+  args[0] = xt_make_callback(xt_promise_resolve_cb, xt_promise_value(result));
+  args[1] = xt_make_callback(xt_promise_reject_cb, xt_promise_value(result));
+  void *frame = xt_try_enter();
+  if (xt_try_setjmp(frame) == 0) {
+    xt_call_with_this(reaction->then_fn, reaction->thenable, 2, args);
+    xt_try_leave(frame);
+  } else {
+    xt_value error = xt_try_exception(frame);
+    xt_try_leave(frame);
+    xt_promise_settle(result, XT_PROMISE_REJECTED, error);
+  }
+}
+
+/* The `then` accessor of a thenable, or `XT_UNDEFINED` when `value` is not a
+ * thenable. A throwing getter rejects `result` (the specification's resolution
+ * procedure turns that throw into a rejection) and reports no thenable; the
+ * caller's later settle is then a no-op because `result` is no longer pending. */
+static xt_value xt_promise_then_of(xt_promise *result, xt_value value) {
+  if (!XT_IS_OBJECT(value) && !XT_IS_FUNCTION(value)) return XT_UNDEFINED;
+  xt_value then;
+  void *frame = xt_try_enter();
+  if (xt_try_setjmp(frame) == 0) {
+    then = xt_get(value, xt_string_from_cstr("then"));
+    xt_try_leave(frame);
+  } else {
+    xt_value error = xt_try_exception(frame);
+    xt_try_leave(frame);
+    xt_promise_settle(result, XT_PROMISE_REJECTED, error);
+    return XT_UNDEFINED;
+  }
+  return XT_IS_FUNCTION(then) ? then : XT_UNDEFINED;
+}
+
 static void xt_promise_resolve_into(xt_promise *result, xt_value value) {
-  xt_promise *other = xt_as_promise(value);
-  if (!other) {
-    xt_promise_settle(result, XT_PROMISE_FULFILLED, value);
+  if (result->state != XT_PROMISE_PENDING) return;
+  /* Resolving a promise with itself is the one cycle the specification
+   * reports instead of following: `resolve(promise)` would otherwise register
+   * the promise as its own follower and never settle. Checked before the
+   * native-promise branch because a promise *is* the value being adopted. */
+  if (value == xt_promise_value(result)) {
+    xt_value message = xt_string_from_cstr("Chaining cycle detected for promise #<Promise>");
+    xt_promise_settle(result, XT_PROMISE_REJECTED, xt_type_error_ctor(1, &message));
     return;
   }
-  /* `result` follows `other`, so `other`'s rejection is consumed here even if
-   * `result` ends up unhandled itself (Node reports only the outermost). */
-  xt_promise_observe(other);
-  if (other->state == XT_PROMISE_PENDING) {
-    xt_reaction *reaction = (xt_reaction *)malloc(sizeof(xt_reaction));
-    if (!reaction) abort();
-    reaction->promise = other;
-    reaction->on_fulfilled = XT_UNDEFINED;
-    reaction->on_rejected = XT_UNDEFINED;
-    reaction->result = result;
-    reaction->async = NULL;
-    if (other->reaction_count >= other->reaction_capacity) {
-      other->reaction_capacity = other->reaction_capacity == 0 ? 4 : other->reaction_capacity * 2;
-      other->reactions = (xt_reaction **)realloc(other->reactions, sizeof(xt_reaction *) * other->reaction_capacity);
-      if (!other->reactions) abort();
+  xt_promise *other = xt_as_promise(value);
+  if (other) {
+    /* `result` follows `other`, so `other`'s rejection is consumed here even if
+     * `result` ends up unhandled itself (Node reports only the outermost). */
+    xt_promise_observe(other);
+    if (other->state == XT_PROMISE_PENDING) {
+      xt_reaction *reaction = xt_reaction_new();
+      reaction->promise = other;
+      reaction->result = result;
+      if (other->reaction_count >= other->reaction_capacity) {
+        other->reaction_capacity = other->reaction_capacity == 0 ? 4 : other->reaction_capacity * 2;
+        other->reactions = (xt_reaction **)realloc(other->reactions, sizeof(xt_reaction *) * other->reaction_capacity);
+        if (!other->reactions) abort();
+      }
+      other->reactions[other->reaction_count++] = reaction;
+    } else {
+      xt_promise_settle(result, other->state, other->value);
     }
-    other->reactions[other->reaction_count++] = reaction;
-  } else {
-    xt_promise_settle(result, other->state, other->value);
+    return;
   }
+  /* A thenable is adopted, not stored: `await` and `.then` handlers must see
+   * the value it eventually resolves to. This is what makes SDK objects such
+   * as an APIPromise work (`await client.responses.create(...)`). */
+  xt_value then = xt_promise_then_of(result, value);
+  if (then != XT_UNDEFINED) {
+    xt_reaction *job = xt_reaction_new();
+    job->result = result;
+    job->job = xt_promise_thenable_job;
+    job->thenable = value;
+    job->then_fn = then;
+    xt_microtask_push(job);
+    return;
+  }
+  xt_promise_settle(result, XT_PROMISE_FULFILLED, value);
 }
 
 static void xt_promise_settle(xt_promise *promise, int state, xt_value value) {
@@ -229,6 +325,12 @@ static void xt_promise_settle(xt_promise *promise, int state, xt_value value) {
 static xt_value xt_promise_run_reactions(void) {
   while (xt_microtask_head < xt_microtask_count) {
     xt_reaction *reaction = xt_microtasks[xt_microtask_head++];
+    if (reaction->job) {
+      /* A thenable adoption job: no source promise, it only settles `result`. */
+      reaction->job(reaction);
+      free(reaction);
+      continue;
+    }
     xt_promise *promise = reaction->promise;
     if (reaction->async) {
       /* A suspended `async` coroutine: resume it with the settled value. It
@@ -291,12 +393,8 @@ void xt_promise_queue_async_wake(void *asyncPointer, xt_value settled, int rejec
   promise->value = settled;
   /* An internal handoff to a coroutine, never a rejection anyone can see. */
   promise->observed = 1;
-  xt_reaction *reaction = (xt_reaction *)malloc(sizeof(xt_reaction));
-  if (!reaction) abort();
+  xt_reaction *reaction = xt_reaction_new();
   reaction->promise = promise;
-  reaction->on_fulfilled = XT_UNDEFINED;
-  reaction->on_rejected = XT_UNDEFINED;
-  reaction->result = NULL;
   reaction->async = asyncPointer;
   xt_microtask_push(reaction);
 }
@@ -326,12 +424,8 @@ void xt_promise_add_async_waiter(xt_value promiseValue, void *async) {
   if (!promise || promise->state != XT_PROMISE_PENDING) return;
   /* The coroutine sees the rejection, so this promise is handled. */
   xt_promise_observe(promise);
-  xt_reaction *reaction = (xt_reaction *)malloc(sizeof(xt_reaction));
-  if (!reaction) abort();
+  xt_reaction *reaction = xt_reaction_new();
   reaction->promise = promise;
-  reaction->on_fulfilled = XT_UNDEFINED;
-  reaction->on_rejected = XT_UNDEFINED;
-  reaction->result = NULL;
   reaction->async = async;
   if (promise->reaction_count >= promise->reaction_capacity) {
     promise->reaction_capacity = promise->reaction_capacity == 0 ? 4 : promise->reaction_capacity * 2;
@@ -391,95 +485,6 @@ xt_value xt_promise_reject(xt_value value) {
   return xt_promise_value(promise);
 }
 
-static xt_value xt_promise_with_resolvers_resolve(xt_value thisValue, xt_value env, int32_t argc,
-                                                  xt_value *argv) {
-  (void)thisValue;
-  xt_promise_fulfill(xt_closure_env(env, 0), xt_arg_at(argc, argv, 0));
-  return XT_UNDEFINED;
-}
-
-static xt_value xt_promise_with_resolvers_reject(xt_value thisValue, xt_value env, int32_t argc,
-                                                 xt_value *argv) {
-  (void)thisValue;
-  xt_promise_reject_value(xt_closure_env(env, 0), xt_arg_at(argc, argv, 0));
-  return XT_UNDEFINED;
-}
-
-xt_value xt_promise_static(xt_value name, int32_t argc, xt_value *argv) {
-  const char *fn = xt_string_data(name);
-  if (!fn) return XT_UNDEFINED;
-  if (strcmp(fn, "withResolvers") == 0) {
-    xt_value promise = xt_promise_create();
-    xt_value environment[1] = {promise};
-    xt_value result = xt_object_new();
-    xt_object_set(result, xt_string_from_cstr("promise"), promise);
-    xt_object_set(result, xt_string_from_cstr("resolve"),
-                  xt_closure_new((void *)xt_promise_with_resolvers_resolve, 1, environment));
-    xt_object_set(result, xt_string_from_cstr("reject"),
-                  xt_closure_new((void *)xt_promise_with_resolvers_reject, 1, environment));
-    return result;
-  }
-  if (strcmp(fn, "resolve") == 0) return xt_promise_resolve(xt_arg_at(argc, argv, 0));
-  if (strcmp(fn, "reject") == 0) return xt_promise_reject(xt_arg_at(argc, argv, 0));
-  if (strcmp(fn, "all") == 0 || strcmp(fn, "allSettled") == 0 || strcmp(fn, "race") == 0 || strcmp(fn, "any") == 0) {
-    xt_value iterable = xt_arg_at(argc, argv, 0);
-    int all = strcmp(fn, "all") == 0 || strcmp(fn, "allSettled") == 0;
-    xt_promise *result = xt_promise_new();
-    xt_value values = xt_array_new(0, NULL);
-    if (XT_IS_ARRAY(iterable)) {
-      xt_array *array = xt_as_array(iterable);
-      int anyRejected = 0;
-      xt_value reasons = xt_array_new(0, NULL);
-      for (uint32_t i = 0; i < array->length; i++) {
-        xt_value item = array->items[i];
-        xt_promise *inner = xt_is_promise(item) ? xt_as_promise(item) : NULL;
-        /* The combinator reads every element's outcome, including a rejection
-         * it forwards to its own result. */
-        xt_promise_observe(inner);
-        int rejected = inner && inner->state == XT_PROMISE_REJECTED;
-        if (strcmp(fn, "allSettled") == 0) {
-          xt_value record = xt_object_new();
-          xt_object_set(record, xt_string_from_cstr("status"), xt_string_from_cstr(rejected ? "rejected" : "fulfilled"));
-          xt_object_set(record, xt_string_from_cstr(rejected ? "reason" : "value"), rejected ? inner->value : item);
-          xt_array_push(values, record);
-          continue;
-        }
-        if (rejected) {
-          if (strcmp(fn, "any") == 0) {
-            anyRejected++;
-            xt_array_push(reasons, inner->value);
-            continue;
-          }
-          xt_promise_settle(result, XT_PROMISE_REJECTED, inner->value);
-          return xt_promise_value(result);
-        }
-        xt_value settled;
-        if (xt_promise_state_of(item) == XT_PROMISE_FULFILLED) {
-          settled = xt_promise_value_of(item);
-        } else {
-          settled = xt_await(item);
-        }
-        if (strcmp(fn, "any") == 0 || strcmp(fn, "race") == 0) {
-          xt_promise_settle(result, XT_PROMISE_FULFILLED, settled);
-          return xt_promise_value(result);
-        }
-        xt_array_push(values, settled);
-      }
-      if (strcmp(fn, "any") == 0 && anyRejected > 0) {
-        xt_value ctorArgv[2];
-        ctorArgv[0] = reasons;
-        ctorArgv[1] = xt_string_from_cstr("All promises were rejected");
-        xt_promise_settle(result, XT_PROMISE_REJECTED, xt_aggregate_error_ctor(2, ctorArgv));
-        return xt_promise_value(result);
-      }
-    }
-    if (all) xt_promise_settle(result, XT_PROMISE_FULFILLED, values);
-    else xt_promise_settle(result, XT_PROMISE_REJECTED, xt_string_from_cstr("AggregateError: no promises"));
-    return xt_promise_value(result);
-  }
-  return XT_UNDEFINED;
-}
-
 /* -- instance methods ----------------------------------------------------- */
 
 xt_value xt_promise_method(xt_value target, const char *method, int32_t argc, xt_value *argv, int *handled) {
@@ -495,13 +500,11 @@ xt_value xt_promise_method(xt_value target, const char *method, int32_t argc, xt
      * handles *that* one, exactly like Node. */
     xt_promise_observe(promise);
     xt_promise *result = xt_promise_new();
-    xt_reaction *reaction = (xt_reaction *)malloc(sizeof(xt_reaction));
-    if (!reaction) abort();
+    xt_reaction *reaction = xt_reaction_new();
     reaction->promise = promise;
     reaction->on_fulfilled = xt_arg_at(argc, argv, 0);
     reaction->on_rejected = xt_arg_at(argc, argv, 1);
     reaction->result = result;
-    reaction->async = NULL;
     if (promise->state == XT_PROMISE_PENDING) {
       if (promise->reaction_count >= promise->reaction_capacity) {
         promise->reaction_capacity = promise->reaction_capacity == 0 ? 4 : promise->reaction_capacity * 2;

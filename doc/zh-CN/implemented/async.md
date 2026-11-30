@@ -2,7 +2,7 @@
 
 > 属于[已实现语法与功能](../implemented.md) · [English](../../implemented/async.md)
 
-实现位置：`runtime/xt_async.c`、`runtime/xt_coroutine.c`、`runtime/xt_promise.c`、
+实现位置：`runtime/xt_async.c`、`runtime/xt_coroutine.c`、`runtime/xt_promise.c`、`runtime/xt_promise_static.c`、
 `runtime/xt_generator.c`、`runtime/xt_loop.c`、`runtime/xt_async_io.c`、
 `runtime/xt_performance.c`。
 
@@ -11,7 +11,7 @@
 - `async` 闭包用 `xt_function_set_async` 标记；调用时在栈式协程（`xt_coroutine.c`、`xt_async.c`）上运行函数体并立即返回 promise。
 - 函数体同步执行到第一个等待**未 settle** promise 的 `await` 后挂起；promise settle 时排入微任务恢复协程。
 - 逃出函数体的异常会让该 promise reject，而不是同步抛出。
-- `await` 非 promise 或已 settle 的值仍走同步快路径，rejection 触发异常。
+- `await` 非 promise 或已 settle 的值仍走同步快路径，rejection 触发异常。**thenable**（带可调用 `then` 的对象或函数）按规范的 `PromiseResolve` 被采纳：`await client.responses.create(...)` 会 settle 到 SDK 的 `APIPromise` 最终解析出的值，reject 的 thenable 在等待方函数内抛出。`Promise` 解析在所有位置都采纳 thenable：`.then` / `.catch` / `finally` 处理器或 `async` 函数返回 thenable 时会链接到它。用 promise 自身解析它会以 `Chaining cycle detected for promise #<Promise>` reject。
 - 每次 `async` 调用拥有私有栈，切换异常帧栈与 GC 栈区间，因此 `await` 可跨越 `try`/`finally`、循环与闭包。由定时器、套接字回调或另一个协程 settle 的 promise 会在微任务队列上恢复挂起的函数体。
 
 ## 异步生成器

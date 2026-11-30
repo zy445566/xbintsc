@@ -122,6 +122,13 @@ void xt_async_wake(void *asyncPointer, xt_value value, int rejected) {
  * queues a microtask before resuming, so an await always interleaves with
  * pending `.then` callbacks exactly like the specification. */
 xt_value xt_await(xt_value value) {
+  /* `await` follows the specification's PromiseResolve: a thenable is adopted
+   * rather than handed back. SDKs return such objects (OpenAI's `APIPromise`,
+   * for example), so `await client.responses.create(...)` must settle on the
+   * value `.then` eventually resolves to. */
+  if (!xt_is_promise(value) && (XT_IS_OBJECT(value) || XT_IS_FUNCTION(value))) {
+    if (XT_IS_FUNCTION(xt_get(value, xt_string_from_cstr("then")))) value = xt_promise_resolve(value);
+  }
   /* The awaiting code observes the outcome, so a rejection here is handled by
    * definition — it is rethrown inside the coroutine, and the promise of the
    * enclosing `async` function is what gets reported if nobody catches it. */

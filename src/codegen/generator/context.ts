@@ -39,15 +39,15 @@ export class GeneratorContext {
   readonly missingModuleSymbols = new Set<number>();
   /** Host the emitted IR targets (the process by default; see `CodegenOptions`). */
   readonly target: { readonly platform: string; readonly arch: string };
+  /** Compiler version stamped into the binary (`import.meta.build.version`). */
+  readonly compilerVersion: string;
   /** Imported symbol id -> the module binding it refers to. */
   readonly importExports = new Map<number, ModuleExport>();
   /** Imported symbol id -> the namespace it aliases (e.g. `path`). */
   readonly importNamespaces = new Map<number, string>();
   /**
-   * Imported symbol id -> the named exports of the module it aliases, for
-   * modules that do not expose a runtime namespace dispatcher (`fs`,
-   * `child_process`, `crypto`, ...). Lets `import fs from "node:fs"` lower
-   * `fs.readFileSync(...)` straight to the module's runtime symbol.
+   * Imported symbol id -> the module's named exports when it has no namespace
+   * dispatcher (`fs`, `child_process`, ...); lowered straight to runtime symbols.
    */
   readonly importModuleExports = new Map<number, ModuleExports>();
   /**
@@ -110,7 +110,7 @@ export class GeneratorContext {
     this.globalValues = options.globalValues ?? {};
     this.modules = options.modules ?? {};
     this.moduleHints = options.moduleHints ?? {}; this.globalHints = options.globalHints ?? {};
-    this.target = options.target ?? { platform: process.platform, arch: process.arch };
+    this.target = options.target ?? { platform: process.platform, arch: process.arch }; this.compilerVersion = options.compilerVersion ?? "unknown";
     this.debug = options.debug === true;
     this.check = options.check !== false;
     this.resolveImports();

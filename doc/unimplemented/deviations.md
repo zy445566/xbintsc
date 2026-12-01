@@ -22,7 +22,7 @@ These features **compile and run**, but the result does not fully match ECMAScri
 | `super` | `super.x` / `super[x]` read from the parent holder of the class whose body is running (in an instance method: the parent prototype; in a `static` method or static block: the parent constructor), so any inheritance depth is correct |
 | `Error.stack` | Function-level frames only: each frame is `at name (file:line)` with the function's declaration line (updated to the construction line for the innermost frame); no column numbers and no frames for generator / `async` bodies (they switch stacks) |
 | Module live bindings | Namespace imports and imported bindings are snapshots (see [Module system](./modules.md)) |
-| `import.meta` | ✓ `import.meta.url` / `.dirname` / `.filename`, resolved from the executable path |
+| `import.meta` | ✓ `import.meta.url` / `.dirname` / `.filename`, resolved from the executable path; `.build` reports `{ compiler: "xbintsc", version, target }` |
 | Workers | A worker is a separate **process**, not a thread: values are structured-cloned and never shared, `postMessage` transfer lists copy, and the worker script is the current binary (`import.meta.filename` plus `isMainThread`) |
 
 > Number formatting, loose equality, `+` / relational `ToPrimitive`, whole-chain

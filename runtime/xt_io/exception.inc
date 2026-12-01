@@ -336,6 +336,9 @@ static xt_value xt_file_url(const char *path) {
 
 xt_value xt_import_meta(xt_value name) {
   const char *prop = xt_string_data(name);
+  /* The compiler stamps its version and target into `main`; `import.meta.build`
+   * reports them without touching the executable path below. */
+  if (prop != NULL && strcmp(prop, "build") == 0) return xt_build_info();
   const char *raw = (xt_program_argv && xt_program_argv[0]) ? xt_program_argv[0] : "";
   char resolved[4096];
   resolved[0] = 0;

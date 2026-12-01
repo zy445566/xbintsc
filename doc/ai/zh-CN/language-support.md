@@ -43,7 +43,7 @@ xbintsc 编译 TypeScript 的一个**实用子集**。本页用来判断你能�
 | `delete`、`in`、`instanceof`、`typeof` | ✅ | |
 | 逗号运算符、`void` | ✅ | |
 | `new.target` | 🚫 | 能解析，但会给出明确的 `UnsupportedFeature` |
-| `import.meta` | ✅ | `url`、`dirname`、`filename`（由可执行文件路径解析） |
+| `import.meta` | ✅ | `url`、`dirname`、`filename`（由可执行文件路径解析）；`build` = `{ compiler: "xbintsc", version, target }` |
 | `super` | ✅ | `super()` 与 `super.x` 由当前定义的类解析，任意继承深度都正确 |
 
 ## 函数、类与对象

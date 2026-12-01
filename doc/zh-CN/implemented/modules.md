@@ -47,6 +47,12 @@
 ## import.meta
 
 - `import.meta.url` / `.dirname` / `.filename`，由正在运行的可执行文件路径解析。
+- `import.meta.build` —— 生成本可执行文件的编译器信息：
+  `{ compiler: "xbintsc", version, target }`，其中 `target` 为
+  `<平台>-<架构>`（例如 `win32-x64`）。两个值由代码生成器在构建时写入二进制，
+  绝不读取环境变量，因此同一版本编译同一份源码的产物保持可复现。在 Node 或其他
+  工具链下该属性为 `undefined`，所以它是安全的"是不是 xbintsc 编译的"探测：
+  `if (import.meta.build?.compiler === "xbintsc") { ... }`。
 
 ## 动态 `import()`
 

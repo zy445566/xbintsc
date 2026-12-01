@@ -114,6 +114,14 @@ describe("codegen", () => {
     expect(ir).toMatch(/call i64 @xt_string_new\(i8\* @\.str\.0, i64 5\)/);
   });
 
+  it("stamps the compiler version and target into main for import.meta.build", () => {
+    const { ir } = compileToIr("import.meta.build;");
+    expect(ir).toContain("declare void @xt_set_build_info(i8*, i64, i8*, i64)");
+    expect(ir).toMatch(
+      /call void @xt_set_build_info\(i8\* @\.meta\.\d+, i64 \d+, i8\* @\.meta\.\d+, i64 \d+\)/,
+    );
+  });
+
   it("escapes non-ASCII bytes in string constants", () => {
     const { ir } = compileToIr('console.log("héllo→");');
     expect(ir).toContain('c"h\\C3\\A9llo\\E2\\86\\92\\00"');

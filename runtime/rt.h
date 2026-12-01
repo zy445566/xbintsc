@@ -466,6 +466,11 @@ xt_value xt_rest_args(int32_t argc, xt_value *argv, int32_t start);
 /* Captured from `main` so host extensions can expose `process.argv`. */
 void xt_set_program_args(int32_t argc, char **argv);
 xt_value xt_import_meta(xt_value name);
+/* -- build metadata -------------------------------------------------------- */
+/* The generated `main` stamps the compiler version and target before the module
+ * body runs, for `import.meta.build`; both are fixed at build time. */
+void xt_set_build_info(const char *version, size_t version_length, const char *target, size_t target_length);
+xt_value xt_build_info(void);
 extern int32_t xt_program_argc;
 extern char **xt_program_argv;
 

@@ -58,6 +58,7 @@ export const RUNTIME_SOURCES = [
   "xt_url_object.c",
   "xt_array_buffer.c",
   "xt_io.c",
+  "xt_build.c",
   "xt_protocol_registry.c",
   /* Worker transport. It lives in the core runtime (not in an extension's
    * sources) because both `node:worker_threads` and the `webworker` extension

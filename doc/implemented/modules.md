@@ -55,6 +55,14 @@ Location: `src/parser/parser.ts` (syntax), `src/driver/modules.ts` (bundling),
 ## import.meta
 
 - `import.meta.url` / `.dirname` / `.filename`, resolved from the running executable's path.
+- `import.meta.build` — the compiler that produced this executable:
+  `{ compiler: "xbintsc", version, target }`, where `target` is
+  `<platform>-<arch>` (for example `win32-x64`). The generator stamps both
+  values into the binary at build time and never reads the environment, so the
+  same source built by the same compiler version stays reproducible. Under Node
+  or another toolchain the property is `undefined`, which makes it a safe
+  "was this compiled by xbintsc?" probe:
+  `if (import.meta.build?.compiler === "xbintsc") { ... }`.
 
 ## Dynamic `import()`
 

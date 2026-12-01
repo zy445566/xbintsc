@@ -46,7 +46,7 @@ Canonical detail (always current, much longer):
 | `delete`, `in`, `instanceof`, `typeof` | ✅ | |
 | Comma operator, `void` | ✅ | |
 | `new.target` | 🚫 | parsed, then rejected with a clear `UnsupportedFeature` |
-| `import.meta` | ✅ | `url`, `dirname`, `filename` (resolved from the executable path) |
+| `import.meta` | ✅ | `url`, `dirname`, `filename` (resolved from the executable path); `build` = `{ compiler: "xbintsc", version, target }` |
 | `super` | ✅ | `super()` and `super.x` resolve from the class being defined, so any inheritance depth works |
 
 ## Functions, classes, objects

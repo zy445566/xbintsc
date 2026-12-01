@@ -17,7 +17,7 @@ import { SymbolKind } from "../../binder/binder.js";
 import { i64, XT_UNDEFINED } from "../values.js";
 import { ARTIFACT_LINE_ENDING, artifactPath } from "../../canonical.js";
 import { RUNTIME_DECLARATIONS, type FunctionState } from "./state.js";
-import { propertyNameText } from "./tables.js";
+import { propertyNameText, utf8Bytes } from "./tables.js";
 import type { Generator } from "./generator.js";
 
 /** Accessibility/`readonly` parameter modifiers make a constructor parameter a property. */
@@ -35,6 +35,11 @@ function isParameterProperty(parameter: Parameter): boolean {
 function symbolSuffix(name: string): string {
   if (name.length === 0 || name.startsWith("<")) return "";
   return name.replace(/[^A-Za-z0-9_]/g, "_").replace(/^_+/, "").slice(0, 32);
+}
+
+/** Intern static metadata text and report its byte length for an `(i8*, i64)` call. */
+function staticBytes(generator: Generator, text: string): { label: string; length: number } {
+  return { label: generator.internStatic(text), length: utf8Bytes(text).length };
 }
 
 export interface ModuleMethods {
@@ -355,6 +360,16 @@ export const moduleMethods: ModuleMethods = {
         `  store i64 ${register}, i64* ${entry.slot}`,
       ];
     });
+    /* Stamp the compiler identity into the binary before the module body runs,
+     * so `import.meta.build` can answer "which compiler produced me?" at
+     * runtime. Both values are fixed at build time — never a clock or a path —
+     * so two builds of the same source stay byte-identical (the self-hosting
+     * fixpoint compares them). */
+    const buildVersion = staticBytes(this, this.compilerVersion);
+    const buildTarget = staticBytes(this, `${this.target.platform}-${this.target.arch}`);
+    const buildStamp =
+      `  call void @xt_set_build_info(i8* ${buildVersion.label}, i64 ${buildVersion.length}, ` +
+      `i8* ${buildTarget.label}, i64 ${buildTarget.length})`;
     this.functions.push(
       [
         "define i32 @main(i32 %argc, i8** %argv) {",
@@ -367,6 +382,7 @@ export const moduleMethods: ModuleMethods = {
         "  call void @xt_gc_begin_startup()",
         "  call void @xt_gc_arm()",
         "  call void @xt_set_program_args(i32 %argc, i8** %argv)",
+        buildStamp,
         `  %result = call i64 @${moduleName}(i64 ${i64(XT_UNDEFINED)}, i64 ${i64(XT_UNDEFINED)}, i32 0, i64* null)`,
         "  call void @xt_gc_end_startup()",
         "  call void @xt_drain_microtasks()",

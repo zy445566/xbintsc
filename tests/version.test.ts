@@ -1,7 +1,7 @@
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { COMPILER_VERSION } from "../src/driver/compiler.js";
+import { COMPILER_VERSION, compileString } from "../src/driver/compiler.js";
 import { checkPlatformVersions } from "../scripts/check-version.js";
 import { readTextFile } from "./platform.js";
 
@@ -26,6 +26,11 @@ describe("compiler version", () => {
   it("keeps the version declaration out of compiler.ts", () => {
     const source = readTextFile(new URL("../src/driver/compiler.ts", import.meta.url));
     expect(source).not.toMatch(/export const COMPILER_VERSION =/);
+  });
+
+  it("is stamped into the generated IR for import.meta.build", () => {
+    const { ir } = compileString("import.meta.build;");
+    expect(ir).toContain(`c"${COMPILER_VERSION}\\00"`);
   });
 
   it("is printed by `xbintsc version`", async () => {

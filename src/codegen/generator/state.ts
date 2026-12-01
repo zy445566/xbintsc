@@ -89,6 +89,13 @@ export interface CodegenOptions {
    */
   readonly target?: { readonly platform: string; readonly arch: string };
   /**
+   * Compiler version stamped into the binary as `import.meta.build.version`
+   * (see `emitMain`). The driver passes `COMPILER_VERSION`; an embedder that
+   * omits it gets "unknown". It must stay a deterministic input: a timestamp or
+   * a path here would break the self-hosting fixpoint.
+   */
+  readonly compilerVersion?: string;
+  /**
    * Emit LLVM debug metadata (`!DICompileUnit`, `!DISubprogram`,
    * `!DILocation`) so `clang -g` produces DWARF/CodeView for the generated
    * program. Off by default: the metadata is large and only useful when
@@ -340,6 +347,7 @@ export const RUNTIME_DECLARATIONS: readonly string[] = [
   "declare i64 @xt_delete(i64, i64)",
   "declare i64 @xt_rest_args(i32, i64*, i32)",
   "declare void @xt_set_program_args(i32, i8**)",
+  "declare void @xt_set_build_info(i8*, i64, i8*, i64)",
   "declare i64 @xt_import_meta(i64)",
   "declare i64 @xt_array_new(i32, i64*)",
   "declare i64 @xt_array_push(i64, i64)",

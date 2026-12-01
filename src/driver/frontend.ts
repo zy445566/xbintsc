@@ -18,6 +18,7 @@ import { bundleModules } from "./modules.js";
 import { collectDynamicImportSites } from "./bundler/dynamic-import.js";
 import { createDefaultRegistry, type ExtensionRegistry } from "../extensions/registry.js";
 import type { CompileStringResult } from "./options.js";
+import { COMPILER_VERSION } from "./version.js";
 
 /**
  * Every module specifier the registry can resolve at code generation time (the
@@ -105,6 +106,7 @@ export function compileString(
     modules: registry.modules(),
     moduleHints: registry.moduleHints(),
     globalHints: registry.globalHints(),
+    compilerVersion: COMPILER_VERSION,
     debug: options.debug === true,
     check: options.check !== false,
   });
@@ -130,6 +132,7 @@ export function compileEntry(
     modules: registry.modules(),
     moduleHints: registry.moduleHints(),
     globalHints: registry.globalHints(),
+    compilerVersion: COMPILER_VERSION,
     debug: options.debug === true,
     check: options.check !== false,
   });

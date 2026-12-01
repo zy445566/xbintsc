@@ -34,6 +34,7 @@ import { resolveLinkFeatures, type ResolvedLinkFeature } from "./link-features.j
 import { isPrebuiltArchivePath, firstFailureLine, looksLikePrebuiltLinkFailure } from "./prebuilt.js";
 import { runtimeLibDirs as defaultRuntimeLibDirs } from "./runtime-lib.js";
 import type { BuildOptions, BuildResult, EmitKind, PhaseTiming } from "./options.js";
+import { COMPILER_VERSION } from "./version.js";
 
 export { COMPILER_VERSION } from "./version.js";
 export { compileString, compileEntry, parseEntry, type FrontendOptions, type ParsedEntry } from "./frontend.js";
@@ -238,6 +239,7 @@ export function build(entryPath: string, options: BuildOptions = {}): BuildResul
     modules: registry.modules(),
     moduleHints: registry.moduleHints(),
     globalHints: registry.globalHints(),
+    compilerVersion: COMPILER_VERSION,
     debug: options.debug === true,
     check: options.check !== false,
   });

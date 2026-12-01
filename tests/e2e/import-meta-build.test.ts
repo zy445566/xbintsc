@@ -21,4 +21,21 @@ describeE2E("import.meta.build", (h) => {
     const stdout = h.runProgram(source, { timeout: TIMEOUT });
     expect(stdout.split("\n")).toEqual([`object xbintsc ${COMPILER_VERSION} ${target}`]);
   });
+
+  it("exists as an object value, so optional chaining and aliasing work", () => {
+    const source = `
+      const meta = import.meta;
+      const build = meta.build;
+      console.log(
+        typeof meta,
+        meta === import.meta,
+        build?.compiler,
+        import.meta?.build?.compiler,
+        meta.build?.target,
+      );
+    `;
+    const target = `${process.platform}-${process.arch}`;
+    const stdout = h.runProgram(source, { timeout: TIMEOUT });
+    expect(stdout.split("\n")).toEqual([`object true xbintsc xbintsc ${target}`]);
+  });
 });

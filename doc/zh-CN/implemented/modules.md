@@ -47,6 +47,9 @@
 ## import.meta
 
 - `import.meta.url` / `.dirname` / `.filename`，由正在运行的可执行文件路径解析。
+- `import.meta` 同时是一个对象值：`const meta = import.meta` 与
+  `import.meta?.build` 读到的是同一个稳定对象，因此对命名空间（以及 `.build`）的
+  可选链行为与 Node 一致。
 - `import.meta.build` —— 生成本可执行文件的编译器信息：
   `{ compiler: "xbintsc", version, target }`，其中 `target` 为
   `<平台>-<架构>`（例如 `win32-x64`）。两个值由代码生成器在构建时写入二进制，

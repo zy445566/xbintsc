@@ -55,6 +55,9 @@ Location: `src/parser/parser.ts` (syntax), `src/driver/modules.ts` (bundling),
 ## import.meta
 
 - `import.meta.url` / `.dirname` / `.filename`, resolved from the running executable's path.
+- `import.meta` is also an object value: `const meta = import.meta` and
+  `import.meta?.build` read the same stable object, so optional chaining on the
+  namespace (and on `.build`) behaves like it does under Node.
 - `import.meta.build` — the compiler that produced this executable:
   `{ compiler: "xbintsc", version, target }`, where `target` is
   `<platform>-<arch>` (for example `win32-x64`). The generator stamps both

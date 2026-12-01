@@ -301,6 +301,8 @@ export const NAMESPACE_VALUES: Record<string, string> = {
   crypto: "xt_crypto_object",
   WebAssembly: "xt_webassembly_object",
   Intl: "xt_intl_object", Reflect: "xt_reflect_object",
+  /* A value so optional chains (`import.meta?.build`) and aliasing work. */
+  "import.meta": "xt_import_meta_object",
 };
 
 /** Web-platform globals recognized for type checking but not implemented: they

@@ -371,6 +371,26 @@ xt_value xt_import_meta(xt_value name) {
   return xt_file_url(abs);
 }
 
+/* `import.meta` used as a value: the same `{ url, dirname, filename, build }`
+ * view the getters above expose, so optional chains (`import.meta?.build`) and
+ * assignments (`const meta = import.meta`) work instead of reading `undefined`.
+ * The object is cached: `import.meta` is one object for the whole program. */
+static xt_value xt_import_meta_value = 0;
+
+xt_value xt_import_meta_object(int32_t argc, xt_value *argv) {
+  (void)argc;
+  (void)argv;
+  xt_gc_add_root(&xt_import_meta_value);
+  if (xt_import_meta_value != 0) return xt_import_meta_value;
+  xt_value meta = xt_object_new();
+  xt_object_set(meta, xt_string_from_cstr("url"), xt_import_meta(xt_string_from_cstr("url")));
+  xt_object_set(meta, xt_string_from_cstr("dirname"), xt_import_meta(xt_string_from_cstr("dirname")));
+  xt_object_set(meta, xt_string_from_cstr("filename"), xt_import_meta(xt_string_from_cstr("filename")));
+  xt_object_set(meta, xt_string_from_cstr("build"), xt_build_info());
+  xt_import_meta_value = meta;
+  return meta;
+}
+
 void *xt_try_enter(void) {
   xt_try_frame *frame = (xt_try_frame *)calloc(1, sizeof(xt_try_frame));
   if (!frame) abort();

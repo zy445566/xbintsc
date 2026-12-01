@@ -177,6 +177,27 @@ static inline void xt_node_install_emitter(xt_value proto) {
   xt_node_define_method(proto, "emit", (void *)xt_node_emit_impl);
 }
 
+/* -- process control (shared with process/process.c) ---------------------- */
+
+/*
+ * `process.kill` and `ChildProcess.kill` have to agree, so both go through the
+ * signal helpers implemented in `runtime/ext_node/process/process.c` (every
+ * Node module's C sources are linked together). The send helper reports the
+ * failure instead of throwing, because the two callers shape it differently:
+ * `process.kill` throws, while `ChildProcess.kill` answers `false` for a child
+ * that is already gone, like Node.
+ */
+
+/* A signal name (with or without the `SIG` prefix) or number; -1 when unknown. */
+int xt_process_signal_number(xt_value value);
+
+/* Send `signal_number` to `pid`; 0 on success, else an errno value (ESRCH,
+ * EPERM, EINVAL). Never throws. */
+int xt_process_send_signal(int pid, int signal_number);
+
+/* The Node-shaped `kill` error for an errno value from `xt_process_send_signal`. */
+xt_value xt_process_kill_error(int err);
+
 /* -- byte <-> text helpers ------------------------------------------------ */
 
 static inline int xt_node_hex_value(char c) {

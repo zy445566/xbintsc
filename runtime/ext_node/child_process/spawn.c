@@ -14,6 +14,9 @@
 
 #include "spawn.h"
 
+#include <errno.h>
+#include <signal.h>
+
 xt_value xt_stream_deliver(xt_value stream, xt_value chunk);
 xt_value xt_stream_new_readable(void);
 xt_value xt_node_buffer_new(const unsigned char *data, uint32_t length);
@@ -198,11 +201,28 @@ xt_value xt_child_process_exec_sync(int32_t argc, xt_value *argv) {
 
 /* -- ChildProcess prototype ------------------------------------------------ */
 
+/* `child.kill([signal])`: `true` when the signal was delivered, `false` when
+ * the child is already gone — Node's answer for a destroyed handle — and a
+ * Node-shaped error for anything else. It shares `process.kill`'s signal
+ * resolution and platform kill, so both accept the same names and report the
+ * same errno. A child whose launch failed never got a pid, so it answers
+ * `false` (there is nothing to signal). */
 static xt_value xt_child_process_kill(xt_value thisValue, xt_value env, int32_t argc, xt_value *argv) {
-  (void)thisValue;
   (void)env;
-  (void)argc;
-  (void)argv;
+  xt_value pid = xt_node_get(thisValue, "pid");
+  if (!XT_IS_NUMBER(pid)) return xt_bool(0);
+  xt_value signal = argc > 0 ? argv[0] : XT_UNDEFINED;
+  int signal_number = xt_is_nullish(signal) ? SIGTERM : xt_process_signal_number(signal);
+  if (signal_number < 0) {
+    xt_throw(xt_error_from_message("Error: Unknown signal"));
+    return XT_UNDEFINED;
+  }
+  int failure = xt_process_send_signal((int)xt_to_number(pid), signal_number);
+  if (failure == ESRCH) return xt_bool(0);
+  if (failure != 0) {
+    xt_throw(xt_process_kill_error(failure));
+    return XT_UNDEFINED;
+  }
   return xt_bool(1);
 }
 

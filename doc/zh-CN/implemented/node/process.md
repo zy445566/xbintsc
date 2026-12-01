@@ -25,7 +25,7 @@
 | `process.uptime()` | 进程运行时间（秒） |
 | `process.hrtime()` | `[秒, 纳秒]` 数组 |
 | `process.getuid()` | 用户 ID（Windows 返回 0） |
-| `process.kill(pid[, signal])` | 发送信号（默认 `SIGTERM`）；负 pid 作用于进程组，信号 `0` 只检查进程是否存在 |
+| `process.kill(pid[, signal])` | 发送信号（默认 `SIGTERM`）；负 pid 作用于进程组，信号 `0` 只检查进程是否存在，见下文 |
 | `process.on` / `once` / `addListener` / `prependListener` | 注册事件监听器 |
 | `process.off` / `removeListener` / `removeAllListeners` | 移除监听器 |
 | `process.emit(event, ...args)` | 手动触发事件 |
@@ -41,6 +41,20 @@
 | `process.stdin` / `process.stdout` / `process.stderr` | 标准流，见下文 |
 
 > `argv` 由生成的 `main` 通过 `xt_set_program_args` 捕获后提供给运行时。
+
+## `process.kill` 与信号
+
+`os.constants.signals` 列出的所有信号名（`SIGKILL`、`SIGTERM`、`SIGINT` 等，也接受
+不带 `SIG` 前缀的写法）在所有平台上都能识别，数字信号原样传入。信号 `0` 只探测进程
+是否存在，未知信号名抛出 `Error: Unknown signal`。
+
+在 POSIX 上，信号编号交给 `kill(2)`，因此负 pid 作用于整个进程组——这是停掉
+`detached` 子进程及其全部子进程的方式。Windows 既没有信号也没有进程组：任何非零信号
+都通过 `TerminateProcess` 终止那一个进程，负 pid 返回 `ESRCH` 而不是指向某个进程组。
+两个平台都与 Node 一致：进程已消失返回 `ESRCH`，无权操作返回 `EPERM`。
+
+[`ChildProcess.kill([signal])`](./child-process.md) 走同一套辅助函数：信号名、错误码
+相同，子进程已消失时返回 `false` 而不是抛错。
 
 ## 退出与退出码
 

@@ -138,7 +138,37 @@ static xt_value xt_process_versions(void) {
 
 /* -- process.kill --------------------------------------------------------- */
 
-static int xt_process_signal_number(xt_value value) {
+/*
+ * The signals `os.constants.signals` names that the Windows CRT's `signal.h`
+ * does not define. Node accepts every signal name there, because a non-zero
+ * number only means "terminate" for `TerminateProcess`. Without this table a
+ * coding agent that sends `process.kill(child.pid, "SIGKILL")` — the usual way
+ * to stop a hung child — failed on Windows with "Unknown signal".
+ */
+#if defined(_WIN32)
+static int xt_process_portable_signal(const char *name) {
+  static const struct {
+    const char *name;
+    int number;
+  } signals[] = {
+    { "HUP", 1 },    { "QUIT", 3 },   { "BUS", 7 },    { "KILL", 9 },
+    { "USR1", 10 },  { "USR2", 12 },  { "PIPE", 13 },  { "ALRM", 14 },
+    { "CHLD", 17 },  { "CONT", 18 },  { "STOP", 19 },  { "TSTP", 20 },
+    { "TTIN", 21 },  { "TTOU", 22 },  { "URG", 23 },   { "XCPU", 24 },
+    { "XFSZ", 25 },  { "VTALRM", 26 }, { "PROF", 27 }, { "WINCH", 28 },
+    { "IO", 29 },    { "SYS", 31 },
+  };
+  for (size_t i = 0; i < sizeof(signals) / sizeof(signals[0]); i++) {
+    if (strcmp(name, signals[i].name) == 0) return signals[i].number;
+  }
+  return -1;
+}
+#endif
+
+/* Resolve a signal value — a number, or a name with or without the `SIG`
+ * prefix — to the number `xt_process_send_signal` takes. Shared with
+ * `ChildProcess.kill`, which accepts the same names. `-1` means "unknown". */
+int xt_process_signal_number(xt_value value) {
   if (XT_IS_NUMBER(value)) return (int)xt_to_number(value);
   if (!XT_IS_STRING(value)) return -1;
   const char *name = xt_string_data(value);
@@ -174,10 +204,14 @@ static int xt_process_signal_number(xt_value value) {
 #if defined(SIGALRM)
   if (strcmp(name, "ALRM") == 0) return SIGALRM;
 #endif
+#if defined(_WIN32)
+  return xt_process_portable_signal(name);
+#else
   return -1;
+#endif
 }
 
-static xt_value xt_process_kill_error(int err) {
+xt_value xt_process_kill_error(int err) {
   const char *code = err == ESRCH ? "ESRCH" : err == EPERM ? "EPERM" : err == EINVAL ? "EINVAL" : "EUNKNOWN";
   char message[256];
   snprintf(message, sizeof(message), "kill %s: %s", code, strerror(err));
@@ -186,6 +220,39 @@ static xt_value xt_process_kill_error(int err) {
   xt_object_set(error, xt_string_from_cstr("errno"), xt_number((double)(-err)));
   xt_object_set(error, xt_string_from_cstr("syscall"), xt_string_from_cstr("kill"));
   return error;
+}
+
+/*
+ * Send `signal_number` to `pid` and report what happened without throwing, so
+ * `process.kill` and `ChildProcess.kill` can shape the result the way Node does
+ * (`process.kill` throws, `child.kill` answers `false` for a process that is
+ * already gone). Returns 0, or the errno value the caller turns into an error.
+ *
+ * A negative pid addresses a POSIX process group, which is what pi passes for a
+ * `detached` shell. Windows has no process groups: a negative pid can never
+ * match a real process there and reports ESRCH, like Node.
+ */
+int xt_process_send_signal(int pid, int signal_number) {
+#if defined(_WIN32)
+  HANDLE handle = OpenProcess(signal_number == 0 ? SYNCHRONIZE : PROCESS_TERMINATE, FALSE, (DWORD)pid);
+  if (handle == NULL) {
+    /* Node reports an inaccessible process as EPERM and a vanished one as
+     * ESRCH. `OpenProcess` fails with ACCESS_DENIED for the former and with an
+     * invalid parameter for a dead pid — or a negative one, which addresses a
+     * process group Windows does not have. Reporting EPERM for both made a
+     * caller that ignores "already gone" treat a finished child as a failure. */
+    return GetLastError() == ERROR_ACCESS_DENIED ? EPERM : ESRCH;
+  }
+  if (signal_number != 0 && !TerminateProcess(handle, 1)) {
+    CloseHandle(handle);
+    return EINVAL;
+  }
+  CloseHandle(handle);
+  return 0;
+#else
+  if (kill((pid_t)pid, signal_number) != 0) return errno;
+  return 0;
+#endif
 }
 
 static xt_value xt_process_kill(int32_t argc, xt_value *argv) {
@@ -199,28 +266,12 @@ static xt_value xt_process_kill(int32_t argc, xt_value *argv) {
     xt_throw(xt_error_from_message("Error: Unknown signal"));
     return XT_UNDEFINED;
   }
-#if defined(_WIN32)
-  HANDLE handle = OpenProcess(signal_number == 0 ? SYNCHRONIZE : PROCESS_TERMINATE, FALSE, (DWORD)pid);
-  if (handle == NULL) {
-    xt_throw(xt_process_kill_error(EPERM));
-    return XT_UNDEFINED;
-  }
-  if (signal_number != 0 && !TerminateProcess(handle, 1)) {
-    CloseHandle(handle);
-    xt_throw(xt_process_kill_error(EINVAL));
-    return XT_UNDEFINED;
-  }
-  CloseHandle(handle);
-  return xt_bool(1);
-#else
-  /* Negative pids address a process group, which is what pi passes for a
-   * detached shell. */
-  if (kill((pid_t)pid, signal_number) != 0) {
-    xt_throw(xt_process_kill_error(errno));
+  int failure = xt_process_send_signal(pid, signal_number);
+  if (failure != 0) {
+    xt_throw(xt_process_kill_error(failure));
     return XT_UNDEFINED;
   }
   return xt_bool(1);
-#endif
 }
 
 /* -- method dispatch ------------------------------------------------------ */

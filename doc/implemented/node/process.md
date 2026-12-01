@@ -26,7 +26,7 @@ destructure `{ env }`.
 | `process.uptime()` | process uptime (seconds) |
 | `process.hrtime()` | `[seconds, nanoseconds]` array |
 | `process.getuid()` | user ID (returns 0 on Windows) |
-| `process.kill(pid[, signal])` | send a signal (`SIGTERM` by default); a negative pid targets a process group, and signal `0` only checks existence |
+| `process.kill(pid[, signal])` | send a signal (`SIGTERM` by default); a negative pid targets a process group, and signal `0` only checks existence — see below |
 | `process.on` / `once` / `addListener` / `prependListener` | register an event listener |
 | `process.off` / `removeListener` / `removeAllListeners` | remove listeners |
 | `process.emit(event, ...args)` | fire an event by hand |
@@ -42,6 +42,24 @@ destructure `{ env }`.
 | `process.stdin` / `process.stdout` / `process.stderr` | standard streams, see below |
 
 > `argv` is captured by the generated `main` via `xt_set_program_args` and provided to the runtime.
+
+## `process.kill` and signals
+
+Every signal name `os.constants.signals` lists (`SIGKILL`, `SIGTERM`, `SIGINT`,
+…; the bare `KILL` spelling is accepted too) is understood on every host, and a
+numeric signal is passed through unchanged. Signal `0` only probes for the
+process, and an unknown name throws `Error: Unknown signal`.
+
+On POSIX the number goes to `kill(2)`, so a negative pid reaches the whole
+process group — the way to stop a `detached` child together with its children.
+Windows has neither signals nor process groups: any non-zero signal terminates
+that one process through `TerminateProcess`, and a negative pid reports `ESRCH`
+instead of addressing a group. Both platforms report a process that is already
+gone as `ESRCH` and one the caller may not touch as `EPERM`, like Node.
+
+[`ChildProcess.kill([signal])`](./child-process.md) goes through the same
+helpers — same names, same codes — and answers `false` once the child is gone
+instead of throwing.
 
 ## Termination and the exit status
 

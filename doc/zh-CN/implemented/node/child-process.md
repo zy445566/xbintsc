@@ -15,7 +15,7 @@ stdout/stderr 会作为 UTF-8 字符串捕获。
 | `cwd` | 子进程的工作目录 |
 | `env` | 子进程的完整环境变量；不传则继承父进程，想扩展就展开 `process.env` |
 | `stdio: "inherit"` | 共用父进程的 stdout/stderr，而不是捕获 |
-| `detached` | 让子进程进入独立进程组/会话，便于用负 pid 杀掉整棵进程树 |
+| `detached` | 让子进程进入独立进程组/会话，便于用负 pid 杀掉整棵进程树（仅 POSIX；Windows 上只是脱离控制台，见 [`process.kill`](./process.md#processkill-与信号)） |
 | `encoding` | 接受但忽略（输出始终按 UTF-8 解码） |
 
 `env` 遵循 Node 的替换语义：传了对象，它就是子进程的完整环境，调用方没列出的
@@ -33,11 +33,17 @@ stdout/stderr 会作为 UTF-8 字符串捕获。
 - `execSync(command[, options])` 通过平台 shell（Windows 为 `cmd /c`，其余为
   `/bin/sh -c`）运行并返回捕获到的 stdout 字符串。
 
+`child.kill([signal])` 发送信号（默认 `SIGTERM`），走的是与
+[`process.kill`](./process.md#processkill-与信号)相同的辅助函数，因此接受同样的信号名，
+也报告同样的 `ESRCH`/`EPERM`/`EINVAL` 错误码。信号送达返回 `true`，进程已经消失返回
+`false`（与 Node 对已销毁句柄的回答一致），所以调用方不必套 `try`。
+`child.killed` 与 `signalCode` 未跟踪。
+
 它们接受与 `spawnSync` 相同的 `cwd`/`env` 选项；`stdio` 额外支持
-`"ignore"`（丢弃子进程的 stdout/stderr），`detached` 会创建新的进程组（POSIX
-使用 `setsid`，Windows 使用 `DETACHED_PROCESS`）。进程在 `spawn` 返回前就已启动，
-因此 `child.pid` 可以同步取得；输出捕获仍在异步 I/O 线程池上执行，挂起的
-`spawn`/`execFile` 不会阻塞 reactor。
+`"ignore"`（丢弃子进程的 stdout/stderr），`detached` 会创建新的会话（POSIX 用
+`setsid`，Windows 用 `DETACHED_PROCESS`，Windows 没有进程组）。进程在 `spawn`
+返回前就已启动，因此 `child.pid` 可以同步取得；输出捕获仍在异步 I/O 线程池上执行，
+挂起的 `spawn`/`execFile` 不会阻塞 reactor。
 
 同步路径在 `child_process.c` 中；异步 worker 按平台拆分（`spawn_win.c` /
 `spawn_posix.c`，由扩展的 `runtimeSources()` 选择）。Windows 上子进程通过

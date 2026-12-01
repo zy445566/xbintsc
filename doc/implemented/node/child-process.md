@@ -16,7 +16,7 @@ as UTF-8 strings.
 | `cwd` | working directory for the child |
 | `env` | the child's complete environment; omit it to inherit, spread `process.env` into it to extend |
 | `stdio: "inherit"` | share the parent's stdout/stderr instead of capturing |
-| `detached` | start the child in its own process group/session, so a negative pid can kill the whole tree |
+| `detached` | start the child in its own process group/session, so a negative pid can kill the whole tree (POSIX; on Windows it only detaches the console — see [`process.kill`](./process.md#processkill-and-signals)) |
 | `encoding` | accepted and ignored (output is always decoded as UTF-8) |
 
 `env` follows Node's replace semantics: a present object *is* the environment,
@@ -35,12 +35,19 @@ The asynchronous forms are implemented too:
 - `execSync(command[, options])` runs through the platform shell (`cmd /c` on
   Windows, `/bin/sh -c` elsewhere) and returns the captured stdout string.
 
+`child.kill([signal])` sends a signal (default `SIGTERM`) through the same
+helpers as [`process.kill`](./process.md#processkill-and-signals), so it accepts
+the same signal names and reports the same `ESRCH`/`EPERM`/`EINVAL` codes. It
+answers `true` when the signal was delivered and `false` once the process is
+gone — Node's reply for a destroyed handle — so a caller can end a child
+without a `try` block. `child.killed` and `signalCode` are not tracked.
+
 They accept the same `cwd`/`env` options as `spawnSync`; `stdio` additionally
 accepts `"ignore"` (discard the child's stdout/stderr) and `detached` starts a
-new process group (POSIX `setsid`, Windows `DETACHED_PROCESS`). The process is
-launched before `spawn` returns, so `child.pid` is available synchronously;
-capturing its output still runs on the async I/O pool, so a pending
-`spawn`/`execFile` does not stall the reactor.
+new session (`setsid` on POSIX; `DETACHED_PROCESS` on Windows, where there are no
+process groups). The process is launched before `spawn` returns, so `child.pid`
+is available synchronously; capturing its output still runs on the async I/O
+pool, so a pending `spawn`/`execFile` does not stall the reactor.
 
 The synchronous path lives in `child_process.c`; the asynchronous worker is
 platform-split (`spawn_win.c` / `spawn_posix.c`, selected by the extension's

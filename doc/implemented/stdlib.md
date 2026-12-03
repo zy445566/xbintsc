@@ -67,6 +67,7 @@ own pages: [Collections](./collections.md), [Typed arrays and binary data](./typ
 - `JSON.parse` with a `reviver`; malformed input (bad numbers/strings, trailing text, missing separators) throws a catchable `SyntaxError` instead of returning `undefined`.
 - `JSON.stringify` with a function or array `replacer`, `toJSON`, and `space` (number or string, clamped to 10). `toJSON` runs for every object and receives the property key (`""` at the top level, the index for an array element), before the value is inspected, so a value whose `toJSON` returns `undefined` is omitted from an object and becomes `null` in an array. `undefined` / function / symbol values follow the standard omission rules.
 - Object keys are emitted in insertion order, with integer keys ordered numerically; circular references throw.
+- String values and object keys share one quoting routine: `"`, `\`, the C control escapes, `\uXXXX` for the remaining C0 controls and for lone surrogates, everything else verbatim (UTF-8 for non-ASCII). A key such as `"\\a"` therefore stays `"\\\\a"` in the output, so the JSON round-trips.
 
 ## Date
 

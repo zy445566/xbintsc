@@ -83,6 +83,42 @@ static void xt_json_apply_to_json(xt_value *value, xt_value key) {
   *value = xt_call_with_this(toJSON, *value, 1, args);
 }
 
+/* Quote and escape one string as a JSON string literal. String values and
+ * object keys both go through here: the keys used to be concatenated straight
+ * between the quotes, so `{"\\a": 1}` serialized to `{"\a": 1}`, and a key
+ * containing `"` produced unparseable output. Escaping follows QuoteJSONString:
+ * `"` and `\` and the C control escapes, `\uXXXX` for the rest of C0 and for
+ * lone surrogates, everything else verbatim. */
+static xt_value xt_json_quote(xt_value value) {
+  xt_value text = XT_IS_STRING(value) ? value : xt_to_string(value);
+  xt_string *s = xt_as_string(text);
+  if (!s) return xt_string_from_cstr("\"\"");
+  const char *bytes = xt_string_bytes(s);
+  xt_value out = xt_string_from_cstr("\"");
+  size_t offset = 0;
+  while (offset < s->length) {
+    size_t width = 0;
+    uint32_t code = xt_utf8_decode(bytes + offset, s->length - offset, &width);
+    const char *escape = NULL;
+    char buffer[8];
+    if (code == '"') escape = "\\\"";
+    else if (code == '\\') escape = "\\\\";
+    else if (code == '\b') escape = "\\b";
+    else if (code == '\f') escape = "\\f";
+    else if (code == '\n') escape = "\\n";
+    else if (code == '\r') escape = "\\r";
+    else if (code == '\t') escape = "\\t";
+    else if (code < 0x20 || (code >= 0xD800 && code <= 0xDFFF)) {
+      snprintf(buffer, sizeof(buffer), "\\u%04x", (unsigned)code);
+      escape = buffer;
+    }
+    if (escape) out = xt_add(out, xt_string_from_cstr(escape));
+    else out = xt_add(out, xt_string_new(bytes + offset, width));
+    offset += width;
+  }
+  return xt_add(out, xt_string_from_cstr("\""));
+}
+
 static void xt_json_stringify_array(xt_value value, xt_value indent, int depth, xt_value *out) {
   xt_array *array = xt_as_array(value);
   if (!array || array->length == 0) { *out = xt_add(*out, xt_string_from_cstr("[]")); return; }
@@ -122,9 +158,8 @@ static void xt_json_stringify_object(xt_value value, xt_value indent, int depth,
       if (written > 0) body = xt_add(body, xt_string_from_cstr(","));
       written++;
       xt_json_indent(&body, indent, depth + 1);
-      body = xt_add(body, xt_string_from_cstr("\""));
-      body = xt_add(body, key);
-      body = xt_add(body, xt_string_from_cstr("\":"));
+      body = xt_add(body, xt_json_quote(key));
+      body = xt_add(body, xt_string_from_cstr(":"));
       if (xt_json_indented(indent)) body = xt_add(body, xt_string_from_cstr(" "));
       body = xt_add(body, item);
     }
@@ -153,34 +188,7 @@ static int xt_json_stringify_value(xt_value value, xt_value key, xt_value indent
     else *out = xt_add(*out, xt_to_string(value));
     return 1;
   }
-  if (XT_IS_STRING(value)) {
-    xt_string *s = xt_as_string(value);
-    const char *bytes = xt_string_bytes(s);
-    *out = xt_add(*out, xt_string_from_cstr("\""));
-    size_t offset = 0;
-    while (offset < s->length) {
-      size_t width = 0;
-      uint32_t code = xt_utf8_decode(bytes + offset, s->length - offset, &width);
-      const char *escape = NULL;
-      char buffer[8];
-      if (code == '"') escape = "\\\"";
-      else if (code == '\\') escape = "\\\\";
-      else if (code == '\b') escape = "\\b";
-      else if (code == '\f') escape = "\\f";
-      else if (code == '\n') escape = "\\n";
-      else if (code == '\r') escape = "\\r";
-      else if (code == '\t') escape = "\\t";
-      else if (code < 0x20 || (code >= 0xD800 && code <= 0xDFFF)) {
-        snprintf(buffer, sizeof(buffer), "\\u%04x", (unsigned)code);
-        escape = buffer;
-      }
-      if (escape) *out = xt_add(*out, xt_string_from_cstr(escape));
-      else *out = xt_add(*out, xt_string_new(bytes + offset, width));
-      offset += width;
-    }
-    *out = xt_add(*out, xt_string_from_cstr("\""));
-    return 1;
-  }
+  if (XT_IS_STRING(value)) { *out = xt_add(*out, xt_json_quote(value)); return 1; }
   if (XT_IS_ARRAY(value)) { xt_json_stringify_array(value, indent, depth, out); return 1; }
   if (XT_IS_OBJECT(value)) {
     /* Map/Set/RegExp/Promise/generators are not property-bag objects;
@@ -306,9 +314,8 @@ static int xt_json_replacer_container(xt_json_replacer_context *ctx, xt_value va
       if (written > 0) *out = xt_add(*out, xt_string_from_cstr(","));
       written++;
       xt_json_replacer_indent(ctx, depth + 1, out);
-      *out = xt_add(*out, xt_string_from_cstr("\""));
-      *out = xt_add(*out, childKey);
-      *out = xt_add(*out, xt_string_from_cstr("\":"));
+      *out = xt_add(*out, xt_json_quote(childKey));
+      *out = xt_add(*out, xt_string_from_cstr(":"));
       if (xt_json_indented(ctx->indent)) *out = xt_add(*out, xt_string_from_cstr(" "));
       *out = xt_add(*out, temporary);
     }

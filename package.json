@@ -35,6 +35,7 @@
     "vendor/miniz",
     "vendor/sqlite3",
     "vendor/wasm3",
+    "vendor/utf8proc",
     "scripts",
     "bin",
     "doc",

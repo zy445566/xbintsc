@@ -14,6 +14,7 @@
 import type { LinkFeature } from "./link-feature.js";
 import { storageGlobals, storageLinkFeatures } from "./storage.js";
 import { tlsFeature } from "./tls.js";
+import { unicodeFeature } from "./unicode.js";
 import { wasmFeature } from "./wasm.js";
 import { loadWasmAsset } from "./wasm-asset.js";
 
@@ -441,7 +442,7 @@ export const coreExtension: Extension = {
     print: { symbol: "xt_println" },
   }),
   globalValues: () => storageGlobals,
-  linkFeatures: () => [...storageLinkFeatures, tlsFeature, wasmFeature],
+  linkFeatures: () => [...storageLinkFeatures, tlsFeature, wasmFeature, unicodeFeature],
   assetLoaders: () => ({ ".wasm": loadWasmAsset }),
 };
 

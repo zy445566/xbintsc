@@ -65,6 +65,12 @@ export interface LinkFeature {
   nativeObjects?(): readonly string[];
   /** Extra linker flags contributed only when the feature is active. */
   linkerFlags?(): readonly string[];
+  /**
+   * Extra C compiler flags for `runtimeSources()`, e.g. a library that needs
+   * `-DUTF8PROC_STATIC` to emit local symbols instead of dllimport stubs on
+   * Windows. They are part of the object cache key.
+   */
+  compileFlags?(): readonly string[];
   /** Other link features this one needs (activated with it). */
   readonly requires?: readonly string[];
   /**

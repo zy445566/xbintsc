@@ -28,6 +28,7 @@ export interface ResolvedLinkFeature {
   readonly runtimeSources: readonly string[];
   readonly nativeObjects: readonly string[];
   readonly linkerFlags: readonly string[];
+  readonly compileFlags: readonly string[];
 }
 
 /** `--feature all` / `--no-feature all`; specific names override it. */
@@ -178,6 +179,7 @@ export function resolveLinkFeatures(
       runtimeSources: [...runtimeSources],
       nativeObjects: [...nativeObjects],
       linkerFlags: [...(feature.linkerFlags?.() ?? [])],
+      compileFlags: [...(feature.compileFlags?.() ?? [])],
     });
   }
 

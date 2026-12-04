@@ -15,6 +15,7 @@
  *   vendor/miniz/…                    the `compression` link feature
  *   vendor/sqlite3/sqlite3.{c,h}      the `storage` link feature
  *   vendor/wasm3/…                    the `wasm` link feature
+ *   vendor/utf8proc/…                 the `unicode` link feature
  *
  * `build-gui.ts` fetches just `stb`/`nanosvg`; `npm test` fetches everything.
  * CI caches the fetched directories keyed on this script.
@@ -36,11 +37,11 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const vendorDir = join(root, "vendor");
 
 /** The vendored packages, each a directory under `vendor/`. */
-export const VENDOR_PACKAGES = ["stb", "nanosvg", "miniz", "sqlite3", "wasm3"] as const;
+export const VENDOR_PACKAGES = ["stb", "nanosvg", "miniz", "sqlite3", "wasm3", "utf8proc"] as const;
 export type VendorPackage = (typeof VENDOR_PACKAGES)[number];
 
 interface VendoredFile {
-  readonly package: Exclude<VendorPackage, "sqlite3" | "wasm3">;
+  readonly package: Exclude<VendorPackage, "sqlite3" | "wasm3" | "utf8proc">;
   readonly name: string;
   readonly url: string;
   readonly sha256: string;
@@ -131,6 +132,15 @@ const WASM3_COMMIT = "28ecb9af6d2040e474a70f7cb7f43666740141fb";
 const WASM3_TARBALL_URL = `https://github.com/wasm3/wasm3/archive/${WASM3_COMMIT}.tar.gz`;
 const WASM3_TARBALL_SHA256 = "5ecbb8851bd9acb54a83be10f0536167cb0da13b007406578761672b0bd94b18";
 const WASM3_PIN = `${WASM3_COMMIT} ${WASM3_TARBALL_SHA256}\n`;
+
+/* utf8proc is the one normalization implementation the `unicode` link feature
+ * compiles. 2.11.x is the line built on Unicode 17.0.0, the data version Node
+ * 22's ICU exposes; a newer release would make `normalize` disagree with Node
+ * for characters added in the newer Unicode version. */
+const UTF8PROC_VERSION = "2.11.3";
+const UTF8PROC_TARBALL_URL = `https://github.com/JuliaStrings/utf8proc/archive/refs/tags/v${UTF8PROC_VERSION}.tar.gz`;
+const UTF8PROC_TARBALL_SHA256 = "abfed50b6d4da51345713661370290f4f4747263ee73dc90356299dfc7990c78";
+const UTF8PROC_PIN = `${UTF8PROC_VERSION} ${UTF8PROC_TARBALL_SHA256}\n`;
 
 function sha256(file: string): string {
   return createHash("sha256").update(readFileSync(file)).digest("hex");
@@ -377,6 +387,62 @@ function ensureWasm3(): void {
 }
 
 /**
+ * Fetch the pinned utf8proc release and copy the C sources the `unicode` link
+ * feature compiles into `vendor/utf8proc`. A `.pin` marker records the version
+ * and tarball hash, so an existing tree is reused without network access.
+ */
+function ensureUtf8proc(): void {
+  const directory = join(vendorDir, "utf8proc");
+  const pin = join(directory, ".pin");
+  const wanted = ["utf8proc.c", "utf8proc.h", "utf8proc_data.c", "LICENSE.md"] as const;
+  if (
+    wanted.every((name) => existsSync(join(directory, name))) &&
+    existsSync(pin) &&
+    readFileSync(pin, "utf8").replace(/\r\n/g, "\n") === UTF8PROC_PIN
+  ) {
+    return;
+  }
+
+  const cache = join(vendorDir, ".cache");
+  mkdirSync(cache, { recursive: true });
+  const tarball = join(cache, `utf8proc-${UTF8PROC_VERSION}.tar.gz`);
+  if (!isPinned(tarball, UTF8PROC_TARBALL_SHA256)) {
+    rmSync(tarball, { force: true });
+    downloadTarball(tarball, UTF8PROC_TARBALL_URL, `utf8proc-${UTF8PROC_VERSION}.tar.gz`);
+    if (!isPinned(tarball, UTF8PROC_TARBALL_SHA256)) {
+      const actual = sha256(tarball);
+      rmSync(tarball, { force: true });
+      throw new Error(
+        `utf8proc-${UTF8PROC_VERSION}.tar.gz: expected sha256 ${UTF8PROC_TARBALL_SHA256}, got ${actual}`,
+      );
+    }
+  }
+
+  const extracted = join(cache, `utf8proc-${UTF8PROC_VERSION}`);
+  rmSync(extracted, { recursive: true, force: true });
+  mkdirSync(extracted, { recursive: true });
+  const archiveRoot = `utf8proc-${UTF8PROC_VERSION}`;
+  extractTarball(
+    tarball,
+    extracted,
+    wanted.map((name) => `${archiveRoot}/${name}`),
+  );
+  const sourceDir = join(extracted, archiveRoot);
+  for (const name of wanted) {
+    if (!existsSync(join(sourceDir, name))) {
+      throw new Error(`expected ${archiveRoot}/${name} after extracting the utf8proc archive`);
+    }
+  }
+
+  rmSync(directory, { recursive: true, force: true });
+  mkdirSync(directory, { recursive: true });
+  for (const name of wanted) copyFileSync(join(sourceDir, name), join(directory, name));
+  writeFileSync(pin, UTF8PROC_PIN);
+  rmSync(extracted, { recursive: true, force: true });
+  rmSync(tarball, { force: true });
+}
+
+/**
  * Ensure the requested vendored packages exist and match their pins.
  * Downloads only what is missing; everything else is a content check.
  */
@@ -388,6 +454,10 @@ export function ensureVendoredSources(packages: readonly VendorPackage[] = VENDO
     }
     if (name === "wasm3") {
       ensureWasm3();
+      continue;
+    }
+    if (name === "utf8proc") {
+      ensureUtf8proc();
       continue;
     }
     for (const file of FILES) {

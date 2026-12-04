@@ -15,7 +15,12 @@ const EMPTY_USAGE: ProgramUsage = {
 function feature(
   name: string,
   needle: string,
-  options: { unavailable?: boolean; requires?: readonly string[]; required?: boolean } = {},
+  options: {
+    unavailable?: boolean;
+    requires?: readonly string[];
+    required?: boolean;
+    compileFlags?: readonly string[];
+  } = {},
 ): LinkFeature {
   return {
     name,
@@ -27,6 +32,7 @@ function feature(
         }
       : () => [`/runtime/${name}.a`],
     linkerFlags: () => (name === "media" ? ["-lm"] : []),
+    ...(options.compileFlags ? { compileFlags: () => options.compileFlags! } : {}),
     ...(options.requires ? { requires: options.requires } : {}),
     ...(options.required ? { required: true } : {}),
     used: (usage) => usage.strings.some((value) => value.includes(needle)),
@@ -154,7 +160,15 @@ describe("resolveLinkFeatures", () => {
         runtimeSources: ["/runtime/media_bridge.c"],
         nativeObjects: ["/runtime/media.a"],
         linkerFlags: ["-lm"],
+        compileFlags: [],
       },
     ]);
+  });
+
+  it("carries the compile flags of an active feature", () => {
+    const registry = registryWith(feature("unicode", "normalize", { compileFlags: ["-DUTF8PROC_STATIC"] }));
+    const bag = new DiagnosticBag();
+    const active = resolveLinkFeatures(registry, { ...EMPTY_USAGE, strings: ["normalize"] }, {}, bag);
+    expect(active[0]?.compileFlags).toEqual(["-DUTF8PROC_STATIC"]);
   });
 });

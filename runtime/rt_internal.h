@@ -266,6 +266,12 @@ const char *xt_string_bytes(xt_string *s);
 uint32_t xt_utf8_decode(const char *data, size_t length, size_t *width);
 size_t xt_utf8_encode(uint32_t code, char *out);
 uint32_t xt_utf8_utf16_length(const char *data, size_t length);
+/* Unicode normalization backend, installed by the optional `unicode` link
+ * feature (vendored utf8proc). `form` is 0..3 for NFC/NFD/NFKC/NFKD; on success
+ * the backend stores a malloc'ed UTF-8 result the caller frees. */
+typedef int (*xt_unicode_normalize_fn)(const char *input, size_t length, int form, char **output,
+                                       size_t *output_length);
+void xt_unicode_register_normalize(xt_unicode_normalize_fn backend);
 void xt_utf8_measure(const char *data, size_t length, uint32_t *units, uint32_t *points);
 /* Combine an adjacent WTF-8 high/low surrogate pair into one four-byte
  * sequence, in place. Returns the resulting byte length. */

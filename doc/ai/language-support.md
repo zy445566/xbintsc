@@ -111,7 +111,8 @@ construct can hide a bug but never reject working code.
 Implemented: `Math`, `JSON`, `Date`, `RegExp`, `Map`, `Set`, `WeakMap`/`WeakSet`/`WeakRef`/`FinalizationRegistry`,
 `Symbol`, `Error` family, `BigInt`, `Array`/`String`/`Number`/`Object` methods,
 typed arrays, `String.prototype.match`/`matchAll`/`split`/`replace` with capture groups,
-`String.prototype.normalize` (`NFC`/`NFD`/`NFKC`/`NFKD`) and
+`String.prototype.normalize` (`NFC`/`NFD`/`NFKC`/`NFKD`, optional `unicode`
+feature) and
 the `*`/`+`/`?`/`{n,m}` regex quantifiers,
 immutable array helpers (`toReversed`, `toSorted`, `toSpliced`, `with`), global
 URI functions, first-class built-in constructors (`const A = Array; new A(...)`,

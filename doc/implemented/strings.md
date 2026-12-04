@@ -16,7 +16,7 @@ the method surface is dispatched from `runtime/xt_stdlib.c` / `xt_stdlib2.c`;
 ## Methods
 
 - `charAt` `charCodeAt` `codePointAt` `indexOf` `lastIndexOf` `includes` `startsWith` `endsWith` `slice` `substring` `substr` `split` `match` `matchAll` `replace` `replaceAll` `search` `toUpperCase` `toLowerCase` `trim` `trimStart` `trimEnd` `padStart` `padEnd` `repeat` `concat` `at` `localeCompare` `normalize` `isWellFormed` `toWellFormed` `valueOf`
-- `normalize` implements all four forms (`NFC`, `NFD`, `NFKC`, `NFKD`) with tables generated from the Unicode Character Database (see `scripts/gen-unicode-normalization.ts`); Hangul is algorithmic, lone surrogates pass through unchanged, and an unknown form throws `RangeError`.
+- `normalize` implements all four forms (`NFC`, `NFD`, `NFKC`, `NFKD`) with the optional `unicode` link feature: vendored utf8proc 2.11 (Unicode 17.0.0 data, matching Node 22's ICU) is compiled and linked only when the usage scan sees a `normalize` reference. Lone surrogates pass through unchanged, an unknown form throws `RangeError`, and a dynamic call site the scan cannot see needs `--feature unicode`; without the feature the method throws a clear error.
 - `String.match` / `lastIndexOf` / `split` with a limit; RegExp capture groups flow through `match` / `replace` / `split` / `search` (see [Standard library](./stdlib.md)).
 - `String` statics: `fromCharCode` / `fromCodePoint` / `raw`; tagged templates keep their raw strings.
 

@@ -1,12 +1,11 @@
 /*
  * xbintsc runtime — asynchronous I/O offload API.
  *
- * Declared separately from `rt_internal.h` so the internal header stays within
- * the repository's file-size budget. Extensions that offload blocking work
- * include `rt_internal.h`, which includes this header.
+ * Included by `rt_internal.h`. Extensions that offload blocking work include
+ * that umbrella header and get the worker-pool API with it.
  */
-#ifndef XT_RT_ASYNC_IO_H
-#define XT_RT_ASYNC_IO_H
+#ifndef XT_RT_INTERNAL_ASYNC_IO_H
+#define XT_RT_INTERNAL_ASYNC_IO_H
 
 #include "rt.h"
 
@@ -44,4 +43,4 @@ int xt_async_pending(void);
 /** Run completed jobs and drop the loop watcher when the queue becomes idle. */
 void xt_async_poll(void);
 
-#endif /* XT_RT_ASYNC_IO_H */
+#endif /* XT_RT_INTERNAL_ASYNC_IO_H */

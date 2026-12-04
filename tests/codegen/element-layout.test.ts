@@ -2,7 +2,7 @@
  * The inline element fast path reads fields straight out of the runtime's
  * container structs (`xt_array.items`, `xt_object.view_bytes`, …), so the
  * compiler's byte offsets in `src/codegen/generator/layout.ts` must match
- * `runtime/rt_object.h`.
+ * `runtime/rt_internal_objects.h`.
  *
  * This case compiles a tiny C probe against the runtime header with the same
  * clang the compiler uses and compares the real `offsetof` values with the
@@ -81,7 +81,7 @@ describeWithClang("inline element layout", () => {
       objectViewLength: XT_LAYOUT.objectViewLength,
     };
     for (const [label, value] of Object.entries(expected)) {
-      expect(reported.get(label), `${label}: rt_object.h vs layout.ts`).toBe(value);
+      expect(reported.get(label), `${label}: rt_internal_objects.h vs layout.ts`).toBe(value);
     }
   });
 });

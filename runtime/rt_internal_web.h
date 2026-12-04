@@ -1,13 +1,14 @@
 /*
  * xbintsc runtime — Web platform globals contributed by `xt_web_*.c`.
  *
- * Declared here rather than in `rt.h`: generated code calls the constructor and
- * static entry points through IR declarations, while these prototypes are only
- * needed by the runtime units that build constructor values from them.
+ * Included by `rt_internal.h`. Declared here rather than in `rt.h`: generated
+ * code calls the constructor and static entry points through IR declarations,
+ * while these prototypes are only needed by the runtime units that build
+ * constructor values from them.
  */
 
-#ifndef XT_WEB_H
-#define XT_WEB_H
+#ifndef XT_RT_INTERNAL_WEB_H
+#define XT_RT_INTERNAL_WEB_H
 
 #include "rt.h"
 
@@ -24,4 +25,4 @@ xt_value xt_response_ctor(int32_t argc, xt_value *argv);
 xt_value xt_web_headers_proto(void);
 xt_value xt_web_response_proto(void);
 
-#endif /* XT_WEB_H */
+#endif /* XT_RT_INTERNAL_WEB_H */

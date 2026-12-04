@@ -6,9 +6,9 @@
  * looking at a value's tag and then loading the fields it needs — an array's
  * `items`/`length`, a typed-array view's `view_bytes`/`view_length`/kind — out of
  * the object header. That only works if the compiler knows the layout, so these
- * constants mirror `runtime/rt_object.h`; `tests/codegen/element-layout.test.ts`
- * compiles a C probe against the runtime header and fails when the two drift
- * apart.
+ * constants mirror `runtime/rt_internal_objects.h`;
+ * `tests/codegen/element-layout.test.ts` compiles a C probe against the runtime
+ * header and fails when the two drift apart.
  */
 
 import { XT_ARRAY, XT_NUMBER_MASK, XT_OBJECT, XT_TAG_MASK } from "../values.js";

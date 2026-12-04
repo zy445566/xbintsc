@@ -16,7 +16,7 @@
 ## 方法
 
 - `charAt` `charCodeAt` `codePointAt` `indexOf` `lastIndexOf` `includes` `startsWith` `endsWith` `slice` `substring` `substr` `split` `match` `matchAll` `replace` `replaceAll` `search` `toUpperCase` `toLowerCase` `trim` `trimStart` `trimEnd` `padStart` `padEnd` `repeat` `concat` `at` `localeCompare` `normalize` `isWellFormed` `toWellFormed` `valueOf`
-- `normalize` 实现全部四种形式（`NFC`、`NFD`、`NFKC`、`NFKD`），数据表由 Unicode 字符数据库生成（见 `scripts/gen-unicode-normalization.ts`）；Hangul 按算法处理，孤立代理项原样保留，未知形式抛出 `RangeError`。
+- `normalize` 实现全部四种形式（`NFC`、`NFD`、`NFKC`、`NFKD`），由可选的 `unicode` 链接特性提供：只有扫描到 `normalize` 引用时才编译并链接 vendored utf8proc 2.11（Unicode 17.0.0 数据，与 Node 22 的 ICU 一致）。孤立代理项原样保留，未知形式抛出 `RangeError`；扫描看不到的动态调用需要 `--feature unicode`，未启用该特性时方法会抛出明确错误。
 - `String.match` / `lastIndexOf` / 带 limit 的 `split`；正则捕获组可经 `match` / `replace` / `split` / `search` 使用（见[标准库](./stdlib.md)）。
 - `String` 静态：`fromCharCode` / `fromCodePoint` / `raw`；标记模板保留 raw 字符串。
 

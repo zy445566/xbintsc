@@ -8,7 +8,7 @@ get wrong.
 
 ```bash
 npm install
-npm run vendor           # fetch the pinned stb/NanoSVG/miniz/SQLite/wasm3 sources into vendor/
+npm run vendor           # fetch the pinned stb/NanoSVG/miniz/SQLite/wasm3/utf8proc sources into vendor/
 npm run typecheck        # tsc --noEmit
 npm run lint             # eslint + the 600-line file budget
 npm test                 # unit + end-to-end

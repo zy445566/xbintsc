@@ -138,19 +138,25 @@ export function ensureRuntimeObjects(options: RuntimeObjectsOptions): RuntimeObj
    * invalidate objects just like the runtime's own (the packages are sibling to
    * `runtime/`, and absent in a checkout that has not run `npm run vendor`). */
   const vendorDir = resolve(runtimeDir, "..", "vendor");
-  for (const name of ["miniz", "sqlite3", "wasm3"]) {
+  for (const name of ["miniz", "sqlite3", "wasm3", "utf8proc"]) {
     const dir = join(vendorDir, name);
     if (existsSync(dir)) collectHeaders(dir);
   }
   const headerStamp = hashParts(headerParts);
 
-  const compileOne = (sourcePath: string, tag: string, includeDirs: readonly string[]): string => {
+  const compileOne = (
+    sourcePath: string,
+    tag: string,
+    includeDirs: readonly string[],
+    extraCompileFlags: readonly string[] = [],
+  ): string => {
     const body = readFileSync(sourcePath, "utf8");
+    const flags = [...compileFlags, ...extraCompileFlags];
     const key = hashParts([
       "runtime",
       COMPILER_VERSION,
       RUNTIME_CFLAGS.join(" "),
-      compileFlags.join(" "),
+      flags.join(" "),
       includeDirs.join(";"),
       tag,
       headerStamp,
@@ -160,7 +166,7 @@ export function ensureRuntimeObjects(options: RuntimeObjectsOptions): RuntimeObj
     ]);
     const objectPath = join(cacheDir, `${tag}-${key}.o`);
     if (!existsSync(objectPath)) {
-      compileC(runner, clang, sourcePath, objectPath, includeDirs, env, compileFlags);
+      compileC(runner, clang, sourcePath, objectPath, includeDirs, env, flags);
     }
     return objectPath;
   };
@@ -227,7 +233,12 @@ export function ensureRuntimeObjects(options: RuntimeObjectsOptions): RuntimeObj
       if (seen.has(dedupeKey)) continue;
       seen.add(dedupeKey);
       extensionObjects.push(
-        compileOne(sourcePath, `feature_${feature.name}_${basename(sourcePath, ".c")}`, featureInclude),
+        compileOne(
+          sourcePath,
+          `feature_${feature.name}_${basename(sourcePath, ".c")}`,
+          featureInclude,
+          feature.compileFlags,
+        ),
       );
     }
     featureObjects.push(...feature.nativeObjects);

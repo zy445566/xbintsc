@@ -24,7 +24,7 @@
 | Category | Status |
 | --- | --- |
 | `Symbol` constructor and symbol primitives | ✓ `Symbol(description)`, well-known symbols, `Symbol.for` / `Symbol.keyFor`, symbol property keys and `Object.getOwnPropertySymbols` |
-| `String.prototype.normalize` | ✓ `NFC` / `NFD` / `NFKC` / `NFKD`, including Hangul and lone surrogates |
+| `String.prototype.normalize` | ✓ `NFC` / `NFD` / `NFKC` / `NFKD` via the optional `unicode` link feature (utf8proc 2.11, Unicode 17.0.0), auto-detected from a `normalize` reference; `--feature unicode` forces it for dynamic call sites |
 | `structuredClone` | ✓ arrays, objects, Map, Set, Date, RegExp and typed arrays (cycles and shared references preserved); functions, symbols, promises and generators are rejected |
 | `JSON.stringify` options | ✓ `space` (number/string, clamped to 10), a function/array `replacer`, and `toJSON` are honored |
 | Built-in error subclasses (`TypeError`, `RangeError`, ...) | ✓ first-class constructors and prototypes; `instanceof Error` holds for the whole family |

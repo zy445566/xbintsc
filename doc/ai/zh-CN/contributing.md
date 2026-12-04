@@ -7,7 +7,7 @@
 
 ```bash
 npm install
-npm run vendor           # 把固定版本的 stb/NanoSVG/miniz/SQLite 源码取到 vendor/
+npm run vendor           # 把固定版本的 stb/NanoSVG/miniz/SQLite/wasm3/utf8proc 源码取到 vendor/
 npm run typecheck        # tsc --noEmit
 npm run lint             # eslint + 600 行文件预算
 npm test                 # 单元测试 + 端到端测试

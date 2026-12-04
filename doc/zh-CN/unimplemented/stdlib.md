@@ -24,7 +24,7 @@
 | 类别 | 现状 |
 | --- | --- |
 | `Symbol` 构造器与 symbol 原始值 | ✓ `Symbol(description)`、著名符号、`Symbol.for` / `Symbol.keyFor`、symbol 属性键与 `Object.getOwnPropertySymbols` |
-| `String.prototype.normalize` | ✓ `NFC` / `NFD` / `NFKC` / `NFKD`，包含 Hangul 与孤立代理项 |
+| `String.prototype.normalize` | ✓ 通过可选的 `unicode` 链接特性（utf8proc 2.11，Unicode 17.0.0）实现 `NFC` / `NFD` / `NFKC` / `NFKD`；扫描到 `normalize` 引用时自动启用，动态调用可用 `--feature unicode` 强制开启 |
 | `structuredClone` | ✓ 数组、对象、Map、Set、Date、RegExp 与类型化数组（保留循环引用与共享引用）；函数、symbol、Promise、生成器会被拒绝 |
 | `JSON.stringify` 选项 | ✓ 支持 `space`（数字或字符串，最多 10 个单位）、函数/数组 `replacer` 与 `toJSON` |
 | 内置错误子类（`TypeError`、`RangeError` 等） | ✓ 一等公民构造器与原型；整个家族 `instanceof Error` 成立 |

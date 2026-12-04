@@ -47,7 +47,7 @@ export function runtimeFingerprint(runtimeDir: string): string {
 export function vendoredRuntimeFingerprint(runtimeDir: string): string {
   const vendorDir = resolve(runtimeDir, "..", "vendor");
   const parts: string[] = [];
-  for (const name of ["miniz", "sqlite3", "wasm3"]) {
+  for (const name of ["miniz", "sqlite3", "wasm3", "utf8proc"]) {
     const dir = join(vendorDir, name);
     if (!existsSync(dir)) continue;
     for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {

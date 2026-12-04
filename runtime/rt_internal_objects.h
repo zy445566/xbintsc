@@ -1,16 +1,18 @@
 /*
- * xbintsc runtime — object layout.
+ * xbintsc runtime — the object model: heap layouts and their helpers.
  *
- * Included by `rt_internal.h`, after the common `xt_header` and the value tags,
- * because every container kind below starts with that header. Keeping the
- * layouts in one small file makes it obvious what an "object" is in this runtime:
- * a header, a property bag with an interned hidden-class shape, a prototype, and
- * the per-kind side slots (an ArrayBuffer's bytes, a typed-array view's resolved
- * base, an Error's captured stack, a host view's hooks).
+ * Included by `rt_internal.h`, after the common `xt_header` and `xt_string`
+ * (every container starts with that header, and a function carries a string
+ * name) and after the public `rt.h` (for `xt_object_hooks` and `xt_code_fn`).
+ *
+ * Keeping the layouts in one small file makes it obvious what an "object" is in
+ * this runtime: a header, a property bag with an interned hidden-class shape, a
+ * prototype, and the per-kind side slots (an ArrayBuffer's bytes, a typed-array
+ * view's resolved base, an Error's captured stack, a host view's hooks).
  */
 
-#ifndef XT_RT_OBJECT_H
-#define XT_RT_OBJECT_H
+#ifndef XT_RT_INTERNAL_OBJECTS_H
+#define XT_RT_INTERNAL_OBJECTS_H
 
 typedef struct {
   /* String or Symbol value (see `xt_to_property_key`). */
@@ -55,7 +57,7 @@ typedef struct {
    * must not see it, while `error.stack` returns it through `xt_get`. */
   xt_value error_stack;
   /* Optional dynamic-property view (host objects such as `element.style`); see
-   * `xt_object_hooks` in `rt.h`. NULL for ordinary objects. */
+   * `xt_object_hooks` in `rt_containers.h`. NULL for ordinary objects. */
   const xt_object_hooks *hooks;
   void *hook_data;
   /* XT_OBJECT_KIND_ARRAY_BUFFER only: the backing bytes, owned by this object
@@ -86,4 +88,44 @@ typedef struct {
   xt_value prototype;
 } xt_array;
 
-#endif /* XT_RT_OBJECT_H */
+typedef struct {
+  xt_header header;
+  xt_code_fn code;
+  xt_value *environment;
+  int32_t environment_count;
+  int32_t arity;
+  xt_string *name;
+  xt_object *properties;
+  xt_value prototype;
+  /* Set on generator function objects: calling the closure does not run the
+   * body, it creates a suspended generator (see xt_generator.c). */
+  uint8_t is_generator;
+  /* Set on `async` function objects: calling the closure starts a coroutine
+   * (see xt_async.c) and immediately returns the promise it resolves. */
+  uint8_t is_async;
+  /* Set on `async function*` objects. `is_generator` is also set, but the call
+   * path checks this flag first so the generator is created in async mode. */
+  uint8_t is_async_generator;
+  /* Non-NULL for the first-class value of a built-in constructor ("Array",
+   * "Map", ...). It lets property access resolve the constructor's statics
+   * (`const A = Array; A.isArray(x)`). Points at a static string. */
+  const char *builtin_name;
+} xt_function;
+
+/* Container helper (xt_containers.c). */
+void xt_array_reserve(xt_array *array, uint32_t needed);
+
+/* Object helpers used by the standard library. */
+xt_object *xt_as_object(xt_value value);
+xt_property *xt_object_find_property(xt_object *obj, xt_value key);
+/* Hidden-class helpers. `xt_object_shape_changed` rebuilds the shape after a
+ * property was inserted out of order or deleted. `xt_shape_empty` stays local
+ * to xt_containers.c, which is why it has no prototype here. */
+xt_shape *xt_shape_transition(xt_shape *parent, xt_value key);
+void xt_object_shape_changed(xt_object *obj);
+
+/* Property keys are either strings or symbols. */
+xt_value xt_to_property_key(xt_value key);
+int xt_property_key_equals(xt_value a, xt_value b);
+
+#endif /* XT_RT_INTERNAL_OBJECTS_H */

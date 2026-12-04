@@ -2,12 +2,13 @@
  * xbintsc runtime — opt-in call counters.
  *
  * Included by `rt_internal.h` so every runtime unit can bump a counter with
- * `XT_PROFILE_TICK`; `xt_profile.c` owns the storage and the exit dump. Kept in
- * its own header so the shared runtime header stays within the size budget.
+ * `XT_PROFILE_TICK`; `xt_profile.c` owns the storage and the exit dump. The
+ * counters cost one branch when enabled and nothing when unset, so the calls
+ * stay in the hot paths.
  */
 
-#ifndef XT_RT_PROFILE_H
-#define XT_RT_PROFILE_H
+#ifndef XT_RT_INTERNAL_PROFILE_H
+#define XT_RT_INTERNAL_PROFILE_H
 
 enum {
   XT_PROFILE_ALLOC,
@@ -48,4 +49,4 @@ void xt_profile_note_cstr(const char *key);
     if (xt_profile_on) xt_profile_calls[slot]++; \
   } while (0)
 
-#endif /* XT_RT_PROFILE_H */
+#endif /* XT_RT_INTERNAL_PROFILE_H */

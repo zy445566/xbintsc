@@ -8,8 +8,8 @@ These features **compile and run**, but the result does not fully match ECMAScri
 | --- | --- |
 | RegExp byte-oriented matching | The engine matches UTF-8 bytes: literal multi-byte text, `\uXXXX`/`\xHH` atoms and non-ASCII class members consume a whole code point, but `.` consumes one byte per repetition and ASCII classes (`\d` / `\w`) stay ASCII. Offsets returned by `exec` / `search` / replacement callbacks are converted to UTF-16 code units |
 | Global RegExp `lastIndex` | `test` / `exec` do not advance or honour a caller-set `lastIndex` for `/g` / `/y` regexes |
+| Unicode property escapes | `\p{...}` / `\P{...}` are treated as literal characters (`\p{P}` matches the text `p{P}`), not as Unicode classes |
 | `URL` parser | Read-only WHATWG subset: no path percent-encoding, IDNA, setters or live `searchParams`; a reference with no scheme resolves against the working directory as a `file:` URL |
-| String `normalize` | Not implemented |
 | First-class built-in methods | Implemented as unbound method values (see [Functions](./functions.md)); `fn.toString()` returns a placeholder rather than source text |
 | `Function(...)` / `new Function(...)` | Throws, because xbintsc has no dynamic code evaluation. Feature detection written as `try { new Function("...")() } catch {}` takes its non-eval path, as in a CSP-restricted environment; previously it silently produced an empty function |
 | `for...in` | Enumerates own keys of objects / arrays / strings; does not include prototype-chain properties |

@@ -364,6 +364,7 @@ int xt_is_regexp(xt_value value);
 int xt_regexp_find(xt_value regexp, xt_value input, int32_t start, int32_t *matchStart, int32_t *matchEnd);
 xt_value xt_regexp_exec(xt_value regexp, xt_value input);
 xt_value xt_regexp_match(xt_value input, xt_value regexp);
+xt_value xt_regexp_match_all(xt_value input, xt_value regexp);
 xt_value xt_regexp_replace(xt_value value, xt_value regexp, xt_value replacement);
 xt_value xt_regexp_split(xt_value value, xt_value regexp, xt_value limit);
 xt_value xt_regexp_get_property(xt_value regexp, xt_value key);

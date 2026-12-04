@@ -21,6 +21,7 @@
 
 #include "xt_stdlib2/helpers.inc"
 #include "xt_stdlib2/arrays.inc"
+#include "xt_stdlib2/normalize.inc"
 #include "xt_stdlib2/strings.inc"
 #include "xt_stdlib2/numbers.inc"
 #include "xt_stdlib2/objects.inc"

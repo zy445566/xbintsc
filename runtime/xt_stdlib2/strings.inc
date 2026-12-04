@@ -88,6 +88,45 @@ static xt_value xt_string_replace_all(xt_value value, xt_value searchValue, xt_v
   return result;
 }
 
+/* `String.prototype.isWellFormed` / `toWellFormed`: a string is well formed
+ * when it contains no lone surrogate. Valid pairs are stored as one code point
+ * (see `xt_string_finish`), so any decoded surrogate half here is lone. */
+static int xt_string_is_well_formed(xt_string *s) {
+  if (!s) return 1;
+  const char *bytes = xt_string_bytes(s);
+  size_t offset = 0;
+  while (offset < s->length) {
+    size_t width = 0;
+    uint32_t code = xt_utf8_decode(bytes + offset, s->length - offset, &width);
+    if (width == 0) break;
+    if (code >= 0xD800 && code <= 0xDFFF) return 0;
+    offset += width;
+  }
+  return 1;
+}
+
+static xt_value xt_string_to_well_formed(xt_value value) {
+  xt_string *s = xt_as_string(value);
+  if (!s || xt_string_is_well_formed(s)) return value;
+  xt_string *out = xt_string_alloc((size_t)s->length * 3 + 1);
+  const char *bytes = xt_string_bytes(s);
+  char *mutable = xt_string_mutable(out);
+  size_t offset = 0;
+  size_t written = 0;
+  while (offset < s->length) {
+    size_t width = 0;
+    uint32_t code = xt_utf8_decode(bytes + offset, s->length - offset, &width);
+    if (width == 0) break;
+    /* U+FFFD and a WTF-8 surrogate are both three bytes, so the buffer fits. */
+    if (code >= 0xD800 && code <= 0xDFFF) code = 0xFFFD;
+    written += xt_utf8_encode(code, mutable + written);
+    offset += width;
+  }
+  out->length = (uint32_t)written;
+  xt_string_finish(out);
+  return XT_FROM_PTR(XT_TAG_STRING, out);
+}
+
 /* `limit` is a UTF-16 index; the last possible match starts at or before it. */
 static xt_value xt_string_last_index_of(xt_string *s, xt_string *needle, int32_t limit) {
   if (!s || !needle) return xt_number(-1);
@@ -124,6 +163,16 @@ xt_value xt_ext_string_method(xt_value target, const char *method, int32_t argc,
   if (strcmp(method, "trimEnd") == 0) return xt_string_trim_side(target, 0);
   if (strcmp(method, "replaceAll") == 0) return xt_string_replace_all(target, xt_arg_at(argc, argv, 0), xt_arg_at(argc, argv, 1));
   if (strcmp(method, "match") == 0) return xt_regexp_match(target, xt_arg_at(argc, argv, 0));
+  if (strcmp(method, "matchAll") == 0) {
+    xt_value regexp = xt_arg_at(argc, argv, 0);
+    if (!xt_is_regexp(regexp)) {
+      xt_value arguments[2];
+      arguments[0] = xt_to_string(regexp);
+      arguments[1] = xt_string_from_cstr("g");
+      regexp = xt_regexp_ctor(2, arguments);
+    }
+    return xt_regexp_match_all(target, regexp);
+  }
   if (strcmp(method, "split") == 0) {
     xt_value separator = xt_arg_at(argc, argv, 0);
     if (xt_is_regexp(separator)) return xt_regexp_split(target, separator, xt_arg_at(argc, argv, 1));
@@ -151,6 +200,7 @@ xt_value xt_ext_string_method(xt_value target, const char *method, int32_t argc,
                                                           : (int32_t)xt_string_utf16_length(s);
     return xt_string_last_index_of(s, needle, limit);
   }
+  if (strcmp(method, "normalize") == 0) return xt_string_normalize(target, xt_arg_at(argc, argv, 0));
   if (strcmp(method, "localeCompare") == 0) {
     xt_string *a = xt_as_string(target);
     xt_string *b = xt_as_string(xt_to_string(xt_arg_at(argc, argv, 0)));
@@ -165,6 +215,8 @@ xt_value xt_ext_string_method(xt_value target, const char *method, int32_t argc,
     if (code < 0) return XT_UNDEFINED;
     return xt_number((double)code);
   }
+  if (strcmp(method, "isWellFormed") == 0) return xt_bool(xt_string_is_well_formed(xt_as_string(target)));
+  if (strcmp(method, "toWellFormed") == 0) return xt_string_to_well_formed(target);
   if (strcmp(method, "valueOf") == 0 || strcmp(method, "toString") == 0) return target;
   *handled = 0;
   return XT_UNDEFINED;

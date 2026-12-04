@@ -262,6 +262,72 @@ xt_value xt_regexp_exec(xt_value target, xt_value input) {
   return out;
 }
 
+/* `String.prototype.matchAll` state: Node returns a lazy iterator, not an
+ * array, so `JSON.stringify` sees an object and `next()` is available. The
+ * matches are collected eagerly and the iterator walks that list. */
+static xt_value xt_match_all_next(xt_value thisValue, xt_value env, int32_t argc, xt_value *argv) {
+  (void)thisValue;
+  (void)argc;
+  (void)argv;
+  xt_value matches = xt_closure_env(env, 0);
+  xt_value indexBox = xt_closure_env(env, 1);
+  int32_t index = xt_to_int32(xt_get(indexBox, xt_number(0)));
+  xt_value result = xt_object_new();
+  if (index < 0 || (double)index >= xt_to_number(xt_array_length(matches))) {
+    xt_object_set(result, xt_string_from_cstr("value"), XT_UNDEFINED);
+    xt_object_set(result, xt_string_from_cstr("done"), XT_TRUE);
+    return result;
+  }
+  xt_object_set(result, xt_string_from_cstr("value"), xt_array_get(matches, xt_number((double)index)));
+  xt_object_set(result, xt_string_from_cstr("done"), XT_FALSE);
+  xt_set(indexBox, xt_number(0), xt_number((double)(index + 1)));
+  return result;
+}
+
+static xt_value xt_match_all_iterator_this(xt_value thisValue, xt_value env, int32_t argc,
+                                           xt_value *argv) {
+  (void)env;
+  (void)argc;
+  (void)argv;
+  return thisValue;
+}
+
+/* `String.prototype.matchAll`: every match of a global RegExp, as an iterator
+ * of exec-style match objects. `lastIndex` is neither read nor written, like
+ * Node. */
+xt_value xt_regexp_match_all(xt_value input, xt_value regexp) {
+  if (!xt_is_regexp(regexp) || !xt_regexp_is_global(regexp)) {
+    xt_throw(xt_error_from_message(
+        "TypeError: String.prototype.matchAll called with a non-global RegExp argument"));
+  }
+  xt_value textValue = xt_to_string(input);
+  xt_string *text = xt_as_string(textValue);
+  xt_value matches = xt_array_new(0, NULL);
+  xt_regexp *state = (xt_regexp *)XT_GET_PTR(regexp);
+  double saved = state->last_index;
+  int32_t cursor = 0;
+  while (cursor <= (int32_t)text->length) {
+    int32_t start = 0;
+    int32_t end = 0;
+    if (!xt_regexp_find(regexp, input, cursor, &start, &end)) break;
+    state->last_index = (double)start;
+    xt_value match = xt_regexp_exec(regexp, input);
+    if (match == XT_NULL) break;
+    xt_array_push(matches, match);
+    cursor = end > start ? end : end + 1;
+  }
+  state->last_index = saved;
+  xt_value indexBox = xt_array_new(0, NULL);
+  xt_array_push(indexBox, xt_number(0));
+  xt_value captured[2] = {matches, indexBox};
+  xt_value iterator = xt_object_new();
+  xt_object_set(iterator, xt_string_from_cstr("next"),
+                xt_closure_new((void *)xt_match_all_next, 2, captured));
+  xt_object_set(iterator, xt_symbol_well_known("iterator"),
+                xt_closure_new((void *)xt_match_all_iterator_this, 0, NULL));
+  return iterator;
+}
+
 /* `String.prototype.match`: a non-global regexp yields the exec result, a
  * global one yields the array of matched substrings (or null). */
 xt_value xt_regexp_match(xt_value input, xt_value regexp) {

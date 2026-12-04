@@ -131,8 +131,9 @@ static const xt_method_spec XT_STRING_METHODS[] = {
   {"includes", 1}, {"slice", 2}, {"substring", 2}, {"substr", 2}, {"split", 2},
   {"toUpperCase", 0}, {"toLowerCase", 0}, {"trim", 0}, {"trimStart", 0}, {"trimEnd", 0},
   {"replace", 2}, {"replaceAll", 2}, {"repeat", 1}, {"startsWith", 1}, {"endsWith", 1},
-  {"concat", 1}, {"at", 1}, {"padStart", 1}, {"padEnd", 1}, {"match", 1}, {"search", 1},
-  {"localeCompare", 1}, {"toString", 0}, {"valueOf", 0},
+  {"concat", 1}, {"at", 1}, {"padStart", 1}, {"padEnd", 1}, {"match", 1}, {"matchAll", 1},
+  {"search", 1}, {"localeCompare", 1}, {"normalize", 1}, {"isWellFormed", 0},
+  {"toWellFormed", 0}, {"toString", 0}, {"valueOf", 0},
 };
 
 static const xt_method_spec XT_NUMBER_METHODS[] = {

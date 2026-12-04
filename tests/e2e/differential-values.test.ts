@@ -229,10 +229,54 @@ describeE2E("differential vs Node: values", (harness) => {
       '"ab".padEnd(5, "-")',
       '"Hello".concat("!" )',
       '"a1b2c3".match(/\\d/g)',
+      '"a1b2".matchAll(/[a-z](\\d)/g)',
+      'Array.from("a1b2".matchAll(/\\d/g), (m) => m.index)',
+      '[...("ab".matchAll(/(?:)/g))].length',
       '"a1b2c3".replace(/\\d/g, "#")',
       '"abc".at(-1)',
       '"Hello".localeCompare("World")',
+      '"\\u00e9".normalize("NFD")',
+      '"e\\u0301".normalize("NFC")',
+      '"\\uFB01".normalize("NFKC")',
+      '"\\u00BD".normalize("NFKD")',
+      '"\\uD55C".normalize("NFD")',
+      '"\\u1112\\u1161\\u11AB".normalize("NFC")',
+      '"A\\u030A\\u0301".normalize("NFC")',
+      '"\\u1E69".normalize("NFD")',
+      '"a\\u0315\\u0300".normalize("NFD")',
+      '"\\u00A0".normalize("NFKC")',
+      '"\\u212B".normalize("NFC")',
+      '"\\u0958".normalize("NFD")',
+      '"\\u0915\\u093C".normalize("NFC")',
+      '"\\uD83D\\uDE00".normalize("NFC")',
+      '"x".normalize()',
+      '"x".normalize(undefined)',
+      '"abc".isWellFormed()',
+      '"a\\uD800b".isWellFormed()',
+      'JSON.stringify("a\\uD800b".toWellFormed())',
+      '"a\\uD83D\\uDE00".isWellFormed()',
     ]),
+  );
+
+  diff(
+    "normalize as a first-class method",
+    `const normalize = "".normalize;
+console.log(normalize.call("e\\u0301", "NFC") === "\\u00e9");
+try {
+  normalize("e\\u0301");
+} catch (error) {
+  console.log((error as Error) instanceof TypeError);
+}`,
+  );
+
+  diff(
+    "normalize rejects an unknown form",
+    `try {
+  "x".normalize("BAD");
+} catch (error) {
+  console.log((error as Error).name + ": " + (error as Error).message);
+}
+console.log("x".normalize("NFC"));`,
   );
 
   diff(

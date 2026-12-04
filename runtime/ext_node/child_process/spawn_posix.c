@@ -8,8 +8,10 @@
 
 #include "spawn.h"
 
+#include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -107,6 +109,9 @@ int spawn_job_launch(spawn_job *job) {
   job->err_fd = -1;
   job->pid = 0;
   job->launched = 0;
+  /* Writing to a child that already exited must return EPIPE, not terminate
+   * the whole process with SIGPIPE (Node installs the same ignore). */
+  signal(SIGPIPE, SIG_IGN);
 
   if (job->stdio_inherit) {
     pid_t pid = fork();
@@ -131,12 +136,21 @@ int spawn_job_launch(spawn_job *job) {
 
   int out_pipe[2] = {-1, -1};
   int err_pipe[2] = {-1, -1};
+  int in_pipe[2] = {-1, -1};
   if (!job->stdio_ignore && (pipe(out_pipe) != 0 || pipe(err_pipe) != 0)) {
     if (out_pipe[0] >= 0) {
       close(out_pipe[0]);
       close(out_pipe[1]);
     }
     spawn_job_fail(job, "could not create pipes");
+    return 0;
+  }
+  if (!job->stdio_ignore && job->stdin_mode == 0 && pipe(in_pipe) != 0) {
+    close(out_pipe[0]);
+    close(out_pipe[1]);
+    close(err_pipe[0]);
+    close(err_pipe[1]);
+    spawn_job_fail(job, "could not create stdin pipe");
     return 0;
   }
 
@@ -148,6 +162,10 @@ int spawn_job_launch(spawn_job *job) {
       close(err_pipe[0]);
       close(err_pipe[1]);
     }
+    if (in_pipe[0] >= 0) {
+      close(in_pipe[0]);
+      close(in_pipe[1]);
+    }
     spawn_job_fail(job, "failed to fork");
     return 0;
   }
@@ -156,11 +174,25 @@ int spawn_job_launch(spawn_job *job) {
     if (job->stdio_ignore) {
       int null_fd = open("/dev/null", O_RDWR);
       if (null_fd >= 0) {
+        dup2(null_fd, STDIN_FILENO);
         dup2(null_fd, STDOUT_FILENO);
         dup2(null_fd, STDERR_FILENO);
         if (null_fd > 2) close(null_fd);
       }
     } else {
+      if (job->stdin_mode == 0) {
+        dup2(in_pipe[0], STDIN_FILENO);
+      } else if (job->stdin_mode == 1) {
+        int null_fd = open("/dev/null", O_RDONLY);
+        if (null_fd >= 0) {
+          dup2(null_fd, STDIN_FILENO);
+          if (null_fd > 2) close(null_fd);
+        }
+      }
+      if (in_pipe[0] >= 0) {
+        close(in_pipe[0]);
+        close(in_pipe[1]);
+      }
       dup2(out_pipe[1], STDOUT_FILENO);
       dup2(err_pipe[1], STDERR_FILENO);
       close(out_pipe[0]);
@@ -182,6 +214,12 @@ int spawn_job_launch(spawn_job *job) {
     close(err_pipe[1]);
     job->out_fd = out_pipe[0];
     job->err_fd = err_pipe[0];
+  }
+  if (in_pipe[0] >= 0) {
+    close(in_pipe[0]);
+    /* Do not leak the write end into later execs of this process. */
+    fcntl(in_pipe[1], F_SETFD, FD_CLOEXEC);
+    if (job->stdin_pipe != NULL) job->stdin_pipe->fd = in_pipe[1];
   }
   job->pid = (long long)pid;
   job->launched = 1;
@@ -241,4 +279,28 @@ void spawn_job_run(xt_async_job *base) {
   int status = 0;
   waitpid((pid_t)job->pid, &status, 0);
   job->exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+/* -- stdin pipe (main thread) --------------------------------------------- */
+
+void spawn_stdin_close(spawn_stdin_pipe *pipe) {
+  if (!pipe || pipe->closed) return;
+  pipe->closed = 1;
+  if (pipe->fd >= 0) close(pipe->fd);
+  pipe->fd = -1;
+}
+
+long long spawn_stdin_write(spawn_stdin_pipe *pipe, const char *data, size_t length) {
+  if (!pipe || pipe->closed || pipe->fd < 0) return -1;
+  size_t total = 0;
+  while (total < length) {
+    ssize_t written = write(pipe->fd, data + total, length - total);
+    if (written < 0) {
+      if (errno == EINTR) continue;
+      return total > 0 ? (long long)total : -1;
+    }
+    if (written == 0) break;
+    total += (size_t)written;
+  }
+  return (long long)total;
 }

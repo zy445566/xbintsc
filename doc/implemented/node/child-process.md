@@ -29,7 +29,9 @@ The asynchronous forms are implemented too:
 
 - `spawn(command, args[, options])` returns a `ChildProcess` whose `pid` is the
   real child id, whose `stdout`/`stderr` are `Readable` streams delivering
-  `Buffer` chunks, and which emits `exit`/`close`/`error`;
+  `Buffer` chunks, whose `stdin` is a `Writable` stream wired to the child's
+  standard input (unless `stdio[0]` says otherwise), and which emits
+  `exit`/`close`/`error`;
 - `execFile(file, args[, options], callback)` runs without a shell and calls
   `callback(error, stdout)`;
 - `execSync(command[, options])` runs through the platform shell (`cmd /c` on
@@ -45,9 +47,17 @@ without a `try` block. `child.killed` and `signalCode` are not tracked.
 They accept the same `cwd`/`env` options as `spawnSync`; `stdio` additionally
 accepts `"ignore"` (discard the child's stdout/stderr) and `detached` starts a
 new session (`setsid` on POSIX; `DETACHED_PROCESS` on Windows, where there are no
-process groups). The process is launched before `spawn` returns, so `child.pid`
+process groups). The `spawn`/`execFile` `stdio` option also takes Node's array
+form `[stdin, stdout, stderr]`: entry 0 may be `"pipe"` (the default),
+`"ignore"` (the child reads NUL/`/dev/null`) or `"inherit"`; entries 1 and 2
+accept `"pipe"` and `"ignore"`, and any other mode is treated as `"pipe"`. A
+piped stdin is the common way to hand a command to a shell (`bash -s`,
+`sh -s`), and `stdin.end(text)` writes the text and closes the pipe so the
+child sees EOF. The process is launched before `spawn` returns, so `child.pid`
 is available synchronously; capturing its output still runs on the async I/O
-pool, so a pending `spawn`/`execFile` does not stall the reactor.
+pool, so a pending `spawn`/`execFile` does not stall the reactor. Output chunks
+are delivered when the capture completes (just before `exit`/`close`)
+rather than progressively while the child runs.
 
 The synchronous path lives in `child_process.c`; the asynchronous worker is
 platform-split (`spawn_win.c` / `spawn_posix.c`, selected by the extension's

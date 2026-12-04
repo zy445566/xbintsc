@@ -26,8 +26,9 @@ stdout/stderr 会作为 UTF-8 字符串捕获。
 异步形式也已实现：
 
 - `spawn(command, args[, options])` 返回一个 `ChildProcess`，其 `pid` 是真实的
-  子进程 ID，`stdout`/`stderr` 是 `Readable` 流并以 `Buffer` 分块交付，同时会
-  发出 `exit`/`close`/`error` 事件；
+  子进程 ID，`stdout`/`stderr` 是 `Readable` 流并以 `Buffer` 分块交付，
+  `stdin` 是接到子进程标准输入的 `Writable` 流（除非 `stdio[0]` 另有指定），
+  同时会发出 `exit`/`close`/`error` 事件；
 - `execFile(file, args[, options], callback)` 不经 shell 直接运行，回调
   `callback(error, stdout)`；
 - `execSync(command[, options])` 通过平台 shell（Windows 为 `cmd /c`，其余为
@@ -41,9 +42,14 @@ stdout/stderr 会作为 UTF-8 字符串捕获。
 
 它们接受与 `spawnSync` 相同的 `cwd`/`env` 选项；`stdio` 额外支持
 `"ignore"`（丢弃子进程的 stdout/stderr），`detached` 会创建新的会话（POSIX 用
-`setsid`，Windows 用 `DETACHED_PROCESS`，Windows 没有进程组）。进程在 `spawn`
-返回前就已启动，因此 `child.pid` 可以同步取得；输出捕获仍在异步 I/O 线程池上执行，
-挂起的 `spawn`/`execFile` 不会阻塞 reactor。
+`setsid`，Windows 用 `DETACHED_PROCESS`，Windows 没有进程组）。`spawn`/`execFile`
+的 `stdio` 也接受 Node 的数组形式 `[stdin, stdout, stderr]`：第 0 项可为
+`"pipe"`（默认）、`"ignore"`（子进程读 NUL/`/dev/null`）或 `"inherit"`；第 1、2 项
+接受 `"pipe"` 与 `"ignore"`，其他模式按 `"pipe"` 处理。管道 stdin 是把命令交给
+shell（`bash -s`、`sh -s`）的常用方式，`stdin.end(text)` 会写入文本并关闭管道，
+子进程因此收到 EOF。进程在 `spawn` 返回前就已启动，因此 `child.pid` 可以同步取得；
+输出捕获仍在异步 I/O 线程池上执行，挂起的 `spawn`/`execFile` 不会阻塞 reactor。
+输出分块在捕获结束时（`exit`/`close` 之前）一次性交付，而不是子进程运行时逐步送达。
 
 同步路径在 `child_process.c` 中；异步 worker 按平台拆分（`spawn_win.c` /
 `spawn_posix.c`，由扩展的 `runtimeSources()` 选择）。Windows 上子进程通过

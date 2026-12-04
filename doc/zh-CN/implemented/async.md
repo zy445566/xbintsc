@@ -35,7 +35,7 @@
 ## 定时器与事件循环
 
 - `setTimeout` / `clearTimeout` / `setInterval` / `clearInterval` / `setImmediate` / `clearImmediate` / `queueMicrotask` 与 `performance.now`（单调递增的小数毫秒）。
-- 定时器使用数字 id；未实现 `Timeout` / `Immediate` 对象。
+- 定时器使用数字 id；该 id 上有 `unref()` / `ref()` / `hasRef()`，因此 `AbortSignal.timeout` 以及会 unref 定时器的库与 Node 行为一致（unref 的定时器不能单独让进程存活）。未实现 `Timeout` / `Immediate` 对象。
 - 定时器 settle 的 promise 可以被 await：async 函数体在 pending promise 上挂起，定时器触发时恢复。套接字与服务端（`net`、`http`、`dgram`）的回调在同一事件循环上投递。
 - `fetch` 与 `fs/promises` 由 reactor 驱动而不是阻塞 —— 见下一节。
 

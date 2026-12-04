@@ -316,6 +316,8 @@ static xt_value xt_web_signal_timeout(int32_t argc, xt_value *argv) {
   xt_value callback = xt_closure_new((void *)xt_web_timeout_fire, 1, environment);
   xt_value arguments[2] = {callback, xt_number(milliseconds)};
   xt_value handle = xt_set_timeout(2, arguments);
+  /* Like Node, a timeout signal alone must not keep a one-shot program alive. */
+  xt_timer_set_ref(xt_to_number(handle), 0);
   xt_object_set(signal, xt_string_from_cstr("__timer"), handle);
   return signal;
 }

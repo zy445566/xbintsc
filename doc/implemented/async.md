@@ -36,7 +36,7 @@ Location: `runtime/xt_async.c`, `runtime/xt_coroutine.c`, `runtime/xt_promise.c`
 ## Timers and the event loop
 
 - `setTimeout` / `clearTimeout` / `setInterval` / `clearInterval` / `setImmediate` / `clearImmediate` / `queueMicrotask` and `performance.now` (monotonic fractional milliseconds).
-- Timers use numeric ids; `Timeout` / `Immediate` objects are not implemented.
+- Timers use numeric ids; `unref()` / `ref()` / `hasRef()` are available on the id, so `AbortSignal.timeout` and libraries that unref a timer behave like Node (an unref'd timer cannot keep the process alive). `Timeout` / `Immediate` objects are not implemented.
 - A promise settled from a timer can be awaited: the async body suspends on the pending promise and resumes when the timer fires. Sockets and servers (`net`, `http`, `dgram`) deliver their callbacks on the same loop.
 - `fetch` and `fs/promises` are reactor-driven rather than blocking — see the next section.
 

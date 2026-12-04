@@ -434,6 +434,12 @@ xt_value xt_set_timeout(int32_t argc, xt_value *argv);
 xt_value xt_clear_timeout(int32_t argc, xt_value *argv);
 xt_value xt_set_interval(int32_t argc, xt_value *argv);
 xt_value xt_clear_interval(int32_t argc, xt_value *argv);
+/* Timer ids are numbers; these back `unref()` / `ref()` / `hasRef()`. An
+ * unref'd timer still fires while the loop runs for other work, but cannot keep
+ * the process alive on its own (Node's semantics; `AbortSignal.timeout` uses
+ * it so a one-shot program exits after its response). */
+void xt_timer_set_ref(double id, int ref);
+int xt_timer_has_ref(double id);
 /* `setImmediate` runs on the timer queue with a zero delay; `clearImmediate`
  * is an alias of `clearTimeout` (ids share one namespace). */
 xt_value xt_set_immediate(int32_t argc, xt_value *argv);

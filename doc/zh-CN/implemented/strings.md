@@ -15,7 +15,8 @@
 
 ## 方法
 
-- `charAt` `charCodeAt` `codePointAt` `indexOf` `lastIndexOf` `includes` `startsWith` `endsWith` `slice` `substring` `substr` `split` `match` `replace` `replaceAll` `search` `toUpperCase` `toLowerCase` `trim` `trimStart` `trimEnd` `padStart` `padEnd` `repeat` `concat` `at` `localeCompare` `valueOf`
+- `charAt` `charCodeAt` `codePointAt` `indexOf` `lastIndexOf` `includes` `startsWith` `endsWith` `slice` `substring` `substr` `split` `match` `matchAll` `replace` `replaceAll` `search` `toUpperCase` `toLowerCase` `trim` `trimStart` `trimEnd` `padStart` `padEnd` `repeat` `concat` `at` `localeCompare` `normalize` `isWellFormed` `toWellFormed` `valueOf`
+- `normalize` 实现全部四种形式（`NFC`、`NFD`、`NFKC`、`NFKD`），数据表由 Unicode 字符数据库生成（见 `scripts/gen-unicode-normalization.ts`）；Hangul 按算法处理，孤立代理项原样保留，未知形式抛出 `RangeError`。
 - `String.match` / `lastIndexOf` / 带 limit 的 `split`；正则捕获组可经 `match` / `replace` / `split` / `search` 使用（见[标准库](./stdlib.md)）。
 - `String` 静态：`fromCharCode` / `fromCodePoint` / `raw`；标记模板保留 raw 字符串。
 
@@ -23,5 +24,5 @@
 
 - `TextEncoder` / `TextDecoder` 通过 `Uint8Array` 做编解码；仅支持 UTF-8。
 
-已知偏差（`String.prototype.normalize`、正则按字节匹配）见
+已知偏差（正则按字节匹配）见
 [未实现：标准库](../unimplemented/stdlib.md)。

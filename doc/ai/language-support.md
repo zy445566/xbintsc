@@ -110,7 +110,8 @@ construct can hide a bug but never reject working code.
 
 Implemented: `Math`, `JSON`, `Date`, `RegExp`, `Map`, `Set`, `WeakMap`/`WeakSet`/`WeakRef`/`FinalizationRegistry`,
 `Symbol`, `Error` family, `BigInt`, `Array`/`String`/`Number`/`Object` methods,
-typed arrays, `String.prototype.match`/`split`/`replace` with capture groups and
+typed arrays, `String.prototype.match`/`matchAll`/`split`/`replace` with capture groups,
+`String.prototype.normalize` (`NFC`/`NFD`/`NFKC`/`NFKD`) and
 the `*`/`+`/`?`/`{n,m}` regex quantifiers,
 immutable array helpers (`toReversed`, `toSorted`, `toSpliced`, `with`), global
 URI functions, first-class built-in constructors (`const A = Array; new A(...)`,
@@ -121,7 +122,6 @@ Math`), and `Object.defineProperties` installs several descriptors at once.
 
 | Missing or different | Status |
 | --- | --- |
-| `String.prototype.normalize` | 🚫 |
 | `structuredClone` | ✅ arrays, objects, Map, Set, Date, RegExp and typed arrays |
 | `Error.stack` capture | ⚠️ function-level frames (name/file/line), no columns; generator bodies are omitted |
 | Global RegExp `lastIndex` | ⚠️ `test`/`exec` ignore it for `/g` and `/y` |

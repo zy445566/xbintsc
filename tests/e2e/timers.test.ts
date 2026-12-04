@@ -33,6 +33,14 @@ setTimeout(() => console.log(order.join(",")), 20);`,
     expect(runProgram(source)).toBe("done");
   });
 
+  it("does not keep the process alive for an unref'd timer", () => {
+    const source = `
+      setTimeout(() => console.log("fired"), 50).unref();
+      console.log("done");
+    `;
+    expect(runProgram(source)).toBe("done");
+  });
+
   it("repeats an interval until cleared", () => {
     const source = `
       let n = 0;

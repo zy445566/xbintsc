@@ -137,7 +137,7 @@ static const xt_method_spec XT_STRING_METHODS[] = {
 
 static const xt_method_spec XT_NUMBER_METHODS[] = {
   {"toFixed", 1}, {"toPrecision", 1}, {"toExponential", 1}, {"toString", 1},
-  {"valueOf", 0}, {"toLocaleString", 0},
+  {"valueOf", 0}, {"toLocaleString", 0}, {"unref", 0}, {"ref", 0}, {"hasRef", 0},
 };
 
 static const xt_method_spec XT_FUNCTION_METHODS[] = {

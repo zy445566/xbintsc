@@ -31,6 +31,15 @@ xt_value xt_ext_number_method(xt_value target, const char *method, int32_t argc,
     int radix = argc >= 1 ? xt_to_int32(argv[0]) : 10;
     return xt_number_to_radix(n, radix);
   }
+  if (strcmp(method, "unref") == 0) {
+    xt_timer_set_ref(n, 0);
+    return target;
+  }
+  if (strcmp(method, "ref") == 0) {
+    xt_timer_set_ref(n, 1);
+    return target;
+  }
+  if (strcmp(method, "hasRef") == 0) return xt_bool(xt_timer_has_ref(n));
   if (strcmp(method, "valueOf") == 0) return target;
   *handled = 0;
   return XT_UNDEFINED;

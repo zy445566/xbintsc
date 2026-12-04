@@ -75,6 +75,9 @@ typedef struct {
   int64_t due_ms;
   int64_t interval_ms;
   int active;
+  /* `unref()` timers do not keep the event loop alive (`AbortSignal.timeout`
+   * uses one, like Node); they still fire while other work keeps it running. */
+  int ref;
 } xt_timer;
 
 static xt_timer *xt_timers = NULL;
@@ -223,7 +226,34 @@ static uint64_t xt_timer_add(xt_value callback, int64_t delay_ms, int64_t interv
   timer->due_ms = xt_loop_now_ms() + delay_ms;
   timer->interval_ms = interval_ms;
   timer->active = 1;
+  timer->ref = 1;
   return timer->id;
+}
+
+/* `Timeout.unref()` / `Timeout.ref()` / `hasRef()`: xbintsc exposes timer ids
+ * as numbers, so the number methods in `xt_stdlib2/numbers.inc` forward here. */
+void xt_timer_set_ref(double id, int ref) {
+  for (uint32_t i = 0; i < xt_timer_count; i++) {
+    if (xt_timers[i].active && (double)xt_timers[i].id == id) {
+      xt_timers[i].ref = ref ? 1 : 0;
+      return;
+    }
+  }
+}
+
+int xt_timer_has_ref(double id) {
+  for (uint32_t i = 0; i < xt_timer_count; i++) {
+    if (xt_timers[i].active && (double)xt_timers[i].id == id) return xt_timers[i].ref;
+  }
+  return 1;
+}
+
+static uint32_t xt_timer_ref_count(void) {
+  uint32_t count = 0;
+  for (uint32_t i = 0; i < xt_timer_count; i++) {
+    if (xt_timers[i].active && xt_timers[i].ref) count++;
+  }
+  return count;
 }
 
 static int xt_timer_cancel(uint64_t id) {
@@ -516,5 +546,5 @@ void xt_run_event_loop(void) {
 }
 
 int xt_loop_has_work(void) {
-  return xt_loop_active_count > 0 || xt_timer_active_count() > 0 || xt_async_pending() > 0;
+  return xt_loop_active_count > 0 || xt_timer_ref_count() > 0 || xt_async_pending() > 0;
 }

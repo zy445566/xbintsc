@@ -214,6 +214,9 @@ int spawn_job_launch(spawn_job *job) {
   ZeroMemory(&err_pipe, sizeof(err_pipe));
   HANDLE out_write = NULL;
   HANDLE err_write = NULL;
+  HANDLE in_read = NULL;
+  HANDLE in_write = NULL;
+  HANDLE null_input = INVALID_HANDLE_VALUE;
   if (!job->stdio_ignore) {
     if (!create_capture_pipe(&out_pipe, &out_write) || !create_capture_pipe(&err_pipe, &err_write)) {
       if (out_write != NULL) CloseHandle(out_write);
@@ -224,8 +227,31 @@ int spawn_job_launch(spawn_job *job) {
       job->failed_message = "could not create pipes";
       return 0;
     }
+    if (job->stdin_mode == 0) {
+      SECURITY_ATTRIBUTES attributes;
+      ZeroMemory(&attributes, sizeof(attributes));
+      attributes.nLength = sizeof(attributes);
+      attributes.bInheritHandle = TRUE;
+      if (!CreatePipe(&in_read, &in_write, &attributes, 0)) {
+        CloseHandle(out_write);
+        CloseHandle(err_write);
+        close_capture_pipe(&out_pipe);
+        close_capture_pipe(&err_pipe);
+        job->failed = 1;
+        job->failed_message = "could not create stdin pipe";
+        return 0;
+      }
+      /* Only the child's read end is inherited; the parent keeps the write
+       * end private so it can close it (EOF) when `stdin.end()` runs. */
+      SetHandleInformation(in_write, HANDLE_FLAG_INHERIT, 0);
+    } else if (job->stdin_mode == 1) {
+      null_input = CreateFileA("NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
+                               OPEN_EXISTING, 0, NULL);
+    }
     startup.dwFlags = STARTF_USESTDHANDLES;
-    startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    startup.hStdInput = job->stdin_mode == 0 ? in_read
+                       : job->stdin_mode == 1 ? null_input
+                                              : GetStdHandle(STD_INPUT_HANDLE);
     startup.hStdOutput = out_write;
     startup.hStdError = err_write;
   } else {
@@ -239,13 +265,17 @@ int spawn_job_launch(spawn_job *job) {
       CreateProcessA(NULL, job->command_line, NULL, NULL, TRUE, creation_flags, job->env_block, job->cwd, &startup, &process);
   if (out_write != NULL) CloseHandle(out_write);
   if (err_write != NULL) CloseHandle(err_write);
+  if (in_read != NULL) CloseHandle(in_read);
+  if (null_input != INVALID_HANDLE_VALUE) CloseHandle(null_input);
   if (!created) {
+    if (in_write != NULL) CloseHandle(in_write);
     close_capture_pipe(&out_pipe);
     close_capture_pipe(&err_pipe);
     job->failed = 1;
     job->failed_message = "failed to start process";
     return 0;
   }
+  if (in_write != NULL && job->stdin_pipe != NULL) job->stdin_pipe->handle = in_write;
 
   CloseHandle(process.hThread);
   job->process_handle = process.hProcess;
@@ -312,4 +342,32 @@ void spawn_job_run(xt_async_job *base) {
   err_pipe.data = NULL;
   close_capture_pipe(&out_pipe);
   close_capture_pipe(&err_pipe);
+}
+
+/* -- stdin pipe (main thread) --------------------------------------------- */
+
+void spawn_stdin_close(spawn_stdin_pipe *pipe) {
+  if (!pipe || pipe->closed) return;
+  pipe->closed = 1;
+  if (pipe->handle != NULL) CloseHandle((HANDLE)pipe->handle);
+  pipe->handle = NULL;
+}
+
+/* `WriteFile` blocks when the pipe buffer is full and the child is not
+ * reading. That is the same trade-off as a synchronous `write(2)`: commands
+ * written through `child.stdin` are short (the shell reads them as it starts),
+ * and a truly blocking consumer would have blocked Node's write queue too. */
+long long spawn_stdin_write(spawn_stdin_pipe *pipe, const char *data, size_t length) {
+  if (!pipe || pipe->closed || pipe->handle == NULL) return -1;
+  size_t total = 0;
+  while (total < length) {
+    DWORD chunk = (DWORD)((length - total) > 0x7fffffff ? 0x7fffffff : (length - total));
+    DWORD written = 0;
+    if (!WriteFile((HANDLE)pipe->handle, data + total, chunk, &written, NULL)) {
+      return total > 0 ? (long long)total : -1;
+    }
+    if (written == 0) break;
+    total += (size_t)written;
+  }
+  return (long long)total;
 }

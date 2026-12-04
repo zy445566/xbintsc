@@ -56,4 +56,23 @@ console.log(result.status, existsSync(directory + "/probe.o"));
     const output = harness.runProgram(source, { extensions: true });
     expect(output).toBe("0 true");
   });
+
+  it("writes to a child's stdin pipe", () => {
+    const source = `
+      import { spawn } from "node:child_process";
+      if (process.argv.includes("xb-stdin-child")) {
+        let data = "";
+        process.stdin.on("data", (d: Buffer) => { data += d.toString(); });
+        process.stdin.on("end", () => { console.log("child-got:" + data.trim()); });
+      } else {
+        const child = spawn(process.argv[0], ["xb-stdin-child"], { stdio: ["pipe", "pipe", "pipe"] });
+        let out = "";
+        child.stdout.on("data", (d: Buffer) => { out += d.toString(); });
+        child.on("close", (code: number) => console.log(code, JSON.stringify(out.trim())));
+        child.stdin.end("hello-stdin\\n");
+      }
+    `;
+    const output = harness.runProgram(source, { extensions: true });
+    expect(output).toBe('0 "child-got:hello-stdin"');
+  });
 });

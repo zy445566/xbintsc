@@ -51,10 +51,13 @@ own pages: [Collections](./collections.md), [Typed arrays and binary data](./typ
 - Immutable helpers: `toReversed` / `toSorted` / `toSpliced` / `with`.
 - Statics: `Array.isArray` / `of` / `from`.
 - Default `sort` is stable and compares string forms, like Node; assigning `arr.length` truncates or extends the array.
+- `flat(depth)` applies ToIntegerOrInfinity to the argument once: `flat(Infinity)` and `flat(1e100)` flatten completely, `flat()` is `flat(1)`, and `NaN` / negative depths flatten nothing.
 
 ## Numbers, BigInt and Math
 
 - Number formatting and coercion match Node: `toFixed` / `toPrecision` / `toExponential`, hex / octal / binary parsing, and the full `+` / relational `ToPrimitive` rules. These are covered by the differential tests.
+- `ToPrimitive` is the specification's algorithm and backs every implicit conversion (`+`, `-`, `*`, `/`, `%`, `**`, unary `+`/`-`, `~`, `<` / `<=` / `>` / `>=`, `==`, `Number()`, `String()`, template strings, property keys and `join`): `Symbol.toPrimitive` is called first with the hint (`valueOf` before `toString` for the number hint, the reverse for the string hint), the result must be a primitive, and converting a `Symbol` to a number throws `TypeError`. `Date` uses the exotic `default` hint, so `date + ""` is the date string while `date - 0` is the timestamp.
+- `Number.prototype.toString(radix)` renders the fractional part too: `(0.5).toString(2)` is `0.1` and `(255.5).toString(16)` is `ff.8`. A radix outside 2–36 throws `RangeError`, and `toString(undefined)` uses 10.
 - `BigInt` literals and values: arbitrary precision arithmetic, bitwise and shift operators, comparisons, `toString(radix)`, `BigInt()`, `BigInt.asIntN` / `BigInt.asUintN`.
 - `Math`: the full function set and constants. `Math.hypot(...values)` accepts any number of arguments (ECMA-262 21.3.2.18): every argument participates, a `NaN` wins and the sum is scaled by the largest magnitude so `hypot(1e308, 1e308)` does not overflow.
 - `Math.cbrt` uses the runtime's own fdlibm implementation (the version V8 ships) rather than the host libm, whose low bits vary: glibc computes `Math.cbrt(27)` as `3.0000000000000004`. Results are therefore bit-identical with Node on every host.

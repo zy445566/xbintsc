@@ -12,7 +12,6 @@ plumbing:
 
 | Unimplemented API | Category |
 | --- | --- |
-| `readFile` / `writeFile` / `appendFile` / `open` / `close` / `read` / `write` / `stat` / … | callback-style async file operations (`fs/promises` provides the Promise forms) |
 | `watch` / `watchFile` | **real** file watching: the functions exist but the returned objects never emit (there is no inotify/kqueue backend) |
 | `openAsBlob`, `statfs` callback form, `rmdir` `maxRetries` / `retryDelay` | misc. options requiring async retry |
 | `glob` `exclude` / `follow`, `cp` `filter` | option callbacks |

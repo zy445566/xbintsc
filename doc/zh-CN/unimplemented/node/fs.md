@@ -6,7 +6,6 @@
 
 | 未实现 API | 类别 |
 | --- | --- |
-| `readFile` / `writeFile` / `appendFile` / `open` / `close` / `read` / `write` / `stat` / … | 回调式异步文件操作（`fs/promises` 提供 Promise 形式） |
 | `watch` / `watchFile` | **真正的**文件监听：函数存在但返回对象从不触发（无 inotify/kqueue 后端） |
 | `openAsBlob`、`statfs` 回调形式、`rmdir` 的 `maxRetries` / `retryDelay` | 需异步重试的杂项选项 |
 | `glob` 的 `exclude` / `follow`、`cp` 的 `filter` | 选项回调 |

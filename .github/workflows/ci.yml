@@ -206,6 +206,18 @@ jobs:
       - name: Runtime (C) coverage
         run: npm run coverage:runtime -- --report-only --threshold 80
 
+      # The thresholds above only fail the job on a regression; publishing the
+      # reports makes a drop visible before it crosses one. Linux x64 is the
+      # reference platform (the other matrix jobs would publish duplicates).
+      - name: Upload coverage reports
+        if: runner.os == 'Linux' && runner.arch == 'X64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ github.sha }}
+          path: coverage/
+          if-no-files-found: ignore
+          retention-days: 14
+
   compile-examples:
     name: Compile examples (${{ matrix.os }})
     if: github.event_name != 'pull_request'

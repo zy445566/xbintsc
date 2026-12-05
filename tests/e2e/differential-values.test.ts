@@ -68,10 +68,32 @@ console.log(lines.join("\\n"));`,
       "(0.000123).toExponential(3)",
       "(255).toString(16)",
       "(255).toString(2)",
+      "(255).toString(36)",
+      "(0.5).toString(2)",
+      "(0.1).toString(2)",
+      "(0.25).toString(4)",
+      "(0.0625).toString(16)",
+      "(255.5).toString(16)",
+      "(-1.5).toString(16)",
+      "(NaN).toString(2)",
+      "(Infinity).toString(16)",
       "String(42)",
       "String(1e21)",
       "String(1e-7)",
     ]),
+  );
+
+  diff(
+    "toString radix validation",
+    `const report = (radix: number): string => {
+  try {
+    return (5).toString(radix);
+  } catch (error) {
+    return (error as Error).name;
+  }
+};
+console.log(report(1), report(37), report(0), report(2.5), report(36), report(10.9));
+console.log((255).toString(36), (0.5).toString(2));`,
   );
 
   diff(

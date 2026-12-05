@@ -16,8 +16,14 @@ npm test                 # unit + end-to-end
 
 `vendor/` is not committed: `npm run vendor` fetches each package at an
 immutable pinned revision and verifies its SHA-256 (`npm test` runs it through
-`pretest`). Only the `gui` build and programs that use `storage`, `compression`
-or `wasm` need the files.
+`pretest`). Only the `gui` build and programs that use `storage`, `compression`,
+`wasm` or `String.prototype.normalize` (the `unicode` feature) need the files.
+
+Suites that compile one of those trees declare it
+(`describeE2E(..., { requiresVendor: "utf8proc" })`, or
+`diff(name, source, { requiresVendor: "utf8proc" })` for one differential case)
+and skip with a warning when the checkout has not fetched it, so `npx vitest run`
+in a bare clone reports skips instead of "sources are missing" failures.
 
 Node.js ≥ 22 is required to run the compiler from source, and a **clang 16+**
 toolchain is required for anything that links a binary (see

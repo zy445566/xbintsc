@@ -15,7 +15,14 @@ npm test                 # 单元测试 + 端到端测试
 
 `vendor/` 不提交进仓库：`npm run vendor` 会按不可变的固定版本获取每个包并校验其
 SHA-256（`npm test` 通过 `pretest` 自动运行）。只有 `gui` 构建以及使用
-`storage`、`compression` 或 `wasm` 的程序需要这些文件。
+`storage`、`compression`、`wasm` 或 `String.prototype.normalize`（`unicode` 特性）
+的程序需要这些文件。
+
+需要编译这些第三方源码的测试套件会声明依赖
+（`describeE2E(..., { requiresVendor: "utf8proc" })`；单个差分用例则用
+`diff(name, source, { requiresVendor: "utf8proc" })`），在检出的仓库尚未获取它们时
+跳过并给出警告。因此在干净克隆里直接 `npx vitest run` 得到的是 skip，而不是
+"sources are missing" 的失败。
 
 从源码运行编译器需要 Node.js ≥ 22；任何会链接二进制的操作都需要 **clang 16+** 工具链
 （见 [troubleshooting.md](./troubleshooting.md)）。`xbintsc emit` 既不需要 clang 也不需要

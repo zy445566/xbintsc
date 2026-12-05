@@ -13,7 +13,12 @@ import { build } from "../../src/driver/compiler.js";
 import { createDefaultRegistry } from "../../src/extensions/registry.js";
 import { nodeExtension } from "../../src/extensions/node/index.js";
 import { webworkerExtension } from "../../src/extensions/webworker/index.js";
-import { hasClang } from "../helpers.js";
+import {
+  hasClang,
+  hasVendoredSource,
+  vendoredSkipMessage,
+  type VendoredSource,
+} from "../helpers.js";
 import { normalizeEol } from "../platform.js";
 
 const describeWithClang = hasClang() ? describe : describe.skip;
@@ -92,12 +97,30 @@ export interface E2EHarness {
  * inside the `describe` scope and receives the shared harness, so suites can
  * register `it(...)` cases directly.
  */
+export interface E2EOptions {
+  tmpPrefix?: string;
+  /** Third-party trees the suite compiles; a missing checkout skips it. */
+  requiresVendor?: VendoredSource | readonly VendoredSource[];
+}
+
 export function describeE2E(
   name: string,
   define: (harness: E2EHarness) => void,
-  options: { tmpPrefix?: string } = {},
+  options: E2EOptions = {},
 ): void {
-  describeWithClang(name, () => {
+  const required: readonly VendoredSource[] =
+    options.requiresVendor === undefined
+      ? []
+      : typeof options.requiresVendor === "string"
+        ? [options.requiresVendor]
+        : options.requiresVendor;
+  const missing = required.filter((source) => !hasVendoredSource(source));
+  let describeSuite = describeWithClang;
+  if (missing.length > 0) {
+    for (const source of missing) console.warn(vendoredSkipMessage(source));
+    describeSuite = describe.skip;
+  }
+  describeSuite(name, () => {
     let workdir: string;
     let cacheDir: string;
 

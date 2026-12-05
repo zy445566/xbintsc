@@ -28,7 +28,13 @@ xt_value xt_ext_number_method(xt_value target, const char *method, int32_t argc,
     return xt_string_from_cstr(buffer);
   }
   if (strcmp(method, "toString") == 0) {
-    int radix = argc >= 1 ? xt_to_int32(argv[0]) : 10;
+    int radix = 10;
+    if (argc >= 1 && argv[0] != XT_UNDEFINED) radix = xt_to_int32(argv[0]);
+    if (radix < 2 || radix > 36) {
+      xt_throw(xt_error_from_message("RangeError: toString() radix must be between 2 and 36"));
+      return XT_UNDEFINED;
+    }
+    if (radix == 10) return xt_to_string(target);
     return xt_number_to_radix(n, radix);
   }
   if (strcmp(method, "unref") == 0) {

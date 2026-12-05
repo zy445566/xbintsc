@@ -27,8 +27,8 @@ static int xt_compare_numeric(xt_value a, xt_value b) {
 }
 
 xt_value xt_lt(xt_value a, xt_value b) {
-  a = xt_to_primitive(a);
-  b = xt_to_primitive(b);
+  a = xt_to_primitive(a, XT_HINT_NUMBER);
+  b = xt_to_primitive(b, XT_HINT_NUMBER);
   if (XT_IS_STRING(a) && XT_IS_STRING(b)) {
     xt_string *x = xt_as_string(a);
     xt_string *y = xt_as_string(b);
@@ -42,8 +42,8 @@ xt_value xt_lt(xt_value a, xt_value b) {
 }
 
 xt_value xt_le(xt_value a, xt_value b) {
-  a = xt_to_primitive(a);
-  b = xt_to_primitive(b);
+  a = xt_to_primitive(a, XT_HINT_NUMBER);
+  b = xt_to_primitive(b, XT_HINT_NUMBER);
   if (XT_IS_STRING(a) && XT_IS_STRING(b)) {
     xt_string *x = xt_as_string(a);
     xt_string *y = xt_as_string(b);
@@ -69,14 +69,14 @@ static int xt_loose_equals(xt_value a, xt_value b) {
   if (a == b) return 1;
   if ((a == XT_NULL && b == XT_UNDEFINED) || (a == XT_UNDEFINED && b == XT_NULL)) return 1;
   /* Abstract equality converts an object operand to a primitive (via
-     ToPrimitive) before comparing, so `[] == 0`, `[1] == 1` and
-     `{} == "[object Object]"` are all true. */
-  if (XT_IS_OBJECT(a) || XT_IS_ARRAY(a) || XT_IS_FUNCTION(a)) {
-    if (XT_IS_OBJECT(b) || XT_IS_ARRAY(b) || XT_IS_FUNCTION(b)) return 0;
-    return xt_loose_equals(xt_to_string(a), b);
+     ToPrimitive with the default hint) before comparing, so `[] == 0`,
+     `[1] == 1` and `{ valueOf() { return 42; } } == 42` are all true. */
+  if (xt_is_object_like(a)) {
+    if (xt_is_object_like(b)) return 0;
+    return xt_loose_equals(xt_to_primitive(a, XT_HINT_DEFAULT), b);
   }
-  if (XT_IS_OBJECT(b) || XT_IS_ARRAY(b) || XT_IS_FUNCTION(b)) {
-    return xt_loose_equals(a, xt_to_string(b));
+  if (xt_is_object_like(b)) {
+    return xt_loose_equals(a, xt_to_primitive(b, XT_HINT_DEFAULT));
   }
   if (XT_IS_BIGINT(a) || XT_IS_BIGINT(b)) {
     xt_value big = XT_IS_BIGINT(a) ? a : b;

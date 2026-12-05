@@ -6,15 +6,13 @@ static void xt_throw_mixed_bigint(void) {
   xt_throw(xt_error_from_message("TypeError: Cannot mix BigInt and other types, use explicit conversions"));
 }
 
-/* ToPrimitive for the operators: arrays/objects/functions stringify (their
-   `valueOf` is the object itself, so `toString` decides). */
-static int xt_is_object_like(xt_value v) { return XT_IS_OBJECT(v) || XT_IS_ARRAY(v) || XT_IS_FUNCTION(v); }
-
-static xt_value xt_to_primitive(xt_value v) { return xt_is_object_like(v) ? xt_to_string(v) : v; }
+/* ToPrimitive for the operators lives in `conversions.inc`; `+` uses the
+   default hint (so a Date stringifies), the arithmetic operators and the
+   relational comparisons use the number hint. */
 
 xt_value xt_add(xt_value a, xt_value b) {
-  a = xt_to_primitive(a);
-  b = xt_to_primitive(b);
+  a = xt_to_primitive(a, XT_HINT_DEFAULT);
+  b = xt_to_primitive(b, XT_HINT_DEFAULT);
   if (XT_IS_NUMBER(a) && XT_IS_NUMBER(b)) {
     return xt_number(xt_to_double(a) + xt_to_double(b));
   }

@@ -245,8 +245,15 @@ xt_value xt_ext_array_method(xt_value target, const char *method, int32_t argc, 
   if (strcmp(method, "every") == 0) return xt_array_quantifier(target, xt_arg_at(argc, argv, 0), 1);
   if (strcmp(method, "sort") == 0) return xt_array_sort(target, xt_arg_at(argc, argv, 0));
   if (strcmp(method, "flat") == 0) {
-    double depth = xt_arg_at(argc, argv, 0) == XT_UNDEFINED ? 1 : xt_to_number(argv[0]);
-    if (depth < 0) depth = 0;
+    /* ToIntegerOrInfinity: `undefined` means 1, `NaN`/negative clamp to 0 and
+     * `Infinity` flattens completely. Keeping the depth as a double avoids the
+     * `(int)Infinity` conversion, which is undefined behaviour. */
+    xt_value depthArg = xt_arg_at(argc, argv, 0);
+    double depth = depthArg == XT_UNDEFINED ? 1.0 : xt_to_number(depthArg);
+    if (isnan(depth) || depth < 0) depth = 0;
+    /* Deeper than any array can nest, so this is "unbounded" without
+     * overflowing the int the recursive flatten uses. */
+    if (!(depth < 1.0e9)) depth = 1.0e9;
     xt_value out = xt_array_new(0, NULL);
     xt_array_flatten_into(out, target, (int)depth);
     return out;

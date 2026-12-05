@@ -9,6 +9,35 @@ describeE2E("differential vs Node: values", (harness) => {
   const { diff, printAll } = makeDifferential(harness);
 
   diff(
+    "ToPrimitive coercion",
+    `const lines: string[] = [];
+const show = (label: string, value: unknown) => lines.push(label + "=" + String(value));
+const valueOfObj = { valueOf() { return 42; } };
+const valueOfSmall = { valueOf() { return 1; } };
+const toStringObj = { toString() { return "T"; } };
+const toStringNumber = { toString() { return 5 as any; } };
+const hintObj = { [Symbol.toPrimitive](hint: string) { return "hint:" + hint; } };
+show("unary-plus-empty-array", +([] as any));
+show("minus-empty-array", 1 - ([] as any));
+show("times-array", 2 * ([3] as any));
+show("number-array", Number([5] as any));
+show("number-valueOf", Number(valueOfObj));
+show("plus-valueOf", (valueOfObj as any) + 1);
+show("compare-valueOf", (valueOfSmall as any) < 2);
+show("equals-valueOf", (valueOfObj as any) == 42);
+show("string-toString", String(toStringObj));
+show("string-toString-number", String(toStringNumber));
+show("string-hint", String(hintObj));
+show("number-hint", Number(hintObj));
+show("multiply-hint", (hintObj as any) * 1);
+show("date-unary", +new Date(0));
+show("map-tag", String(new Map()));
+show("regexp", String(/a\\/b/gi));
+show("join-custom", String([toStringObj]));
+console.log(lines.join("\\n"));`,
+  );
+
+  diff(
     "number formatting and coercion",
     printAll([
       "0",

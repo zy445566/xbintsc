@@ -62,8 +62,10 @@ describeE2E(
         "[ 1, [ 2, [Array] ] ]",
         "{ a: 1, nested: { b: [Array] } }",
         "[Function]",
-        "[object Object]",
-        "[object Object]",
+        // `inspect` falls back to `String(value)`, so these follow ToPrimitive:
+        // Node prints a Date as its ISO form and a RegExp as its literal.
+        "1970-01-01T00:00:00.000Z",
+        "/ab+c/gi",
         "true false",
         "false true",
         "true",

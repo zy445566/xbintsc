@@ -286,6 +286,16 @@ console.log((255).toString(36), (0.5).toString(2));`,
       '"a1b2c3".replace(/\\d/g, "#")',
       '"abc".at(-1)',
       '"Hello".localeCompare("World")',
+      '"abc".isWellFormed()',
+      '"a\\uD800b".isWellFormed()',
+      'JSON.stringify("a\\uD800b".toWellFormed())',
+      '"a\\uD83D\\uDE00".isWellFormed()',
+    ]),
+  );
+
+  diff(
+    "unicode normalization forms",
+    printAll([
       '"\\u00e9".normalize("NFD")',
       '"e\\u0301".normalize("NFC")',
       '"\\uFB01".normalize("NFKC")',
@@ -305,11 +315,8 @@ console.log((255).toString(36), (0.5).toString(2));`,
       '"a\\uDC00\\uD800b".normalize("NFD")',
       '"x".normalize()',
       '"x".normalize(undefined)',
-      '"abc".isWellFormed()',
-      '"a\\uD800b".isWellFormed()',
-      'JSON.stringify("a\\uD800b".toWellFormed())',
-      '"a\\uD83D\\uDE00".isWellFormed()',
     ]),
+    { requiresVendor: "utf8proc" },
   );
 
   diff(
@@ -321,6 +328,7 @@ try {
 } catch (error) {
   console.log((error as Error) instanceof TypeError);
 }`,
+    { requiresVendor: "utf8proc" },
   );
 
   diff(
@@ -331,6 +339,7 @@ try {
   console.log((error as Error).name + ": " + (error as Error).message);
 }
 console.log("x".normalize("NFC"));`,
+    { requiresVendor: "utf8proc" },
   );
 
   diff(

@@ -43,10 +43,13 @@
 - 不可变方法：`toReversed` / `toSorted` / `toSpliced` / `with`。
 - 静态：`Array.isArray` / `of` / `from`。
 - 默认 `sort` 稳定，并按字符串形式比较（与 Node 一致）；对 `arr.length` 赋值会截断 / 扩展数组。
+- `flat(depth)` 对实参做一次 ToIntegerOrInfinity：`flat(Infinity)` 与 `flat(1e100)` 完全展平，`flat()` 等价于 `flat(1)`，`NaN` / 负数不展平。
 
 ## 数字、BigInt 与 Math
 
 - 数字格式化与强制转换与 Node 一致：`toFixed` / `toPrecision` / `toExponential`、十六 / 八 / 二进制解析，以及完整的 `+` / 关系运算 `ToPrimitive` 规则。这些由差分测试覆盖。
+- `ToPrimitive` 是规范算法，支撑所有隐式转换（`+`、`-`、`*`、`/`、`%`、`**`、一元 `+`/`-`、`~`、`<` / `<=` / `>` / `>=`、`==`、`Number()`、`String()`、模板字符串、属性键与 `join`）：先以 hint 调用 `Symbol.toPrimitive`，数字 hint 按 `valueOf` → `toString` 顺序、字符串 hint 反之，返回值必须是原始值；把 `Symbol` 转成数字抛 `TypeError`。`Date` 使用特殊的 `default` hint，因此 `date + ""` 得到日期字符串，而 `date - 0` 得到时间戳。
+- `Number.prototype.toString(radix)` 也渲染小数部分：`(0.5).toString(2)` 为 `0.1`、`(255.5).toString(16)` 为 `ff.8`。radix 超出 2–36 抛 `RangeError`，`toString(undefined)` 按 10 处理。
 - `BigInt` 字面量与值：任意精度算术、位运算与移位、比较、`toString(radix)`、`BigInt()`、`BigInt.asIntN` / `BigInt.asUintN`。
 - `Math`：完整函数与常量。`Math.hypot(...values)` 接受任意个参数（ECMA-262 21.3.2.18）：每个参数都参与计算，出现 `NaN` 即为 `NaN`，并按最大幅值缩放求和，因此 `hypot(1e308, 1e308)` 不会溢出。
 - `Math.cbrt` 使用运行时自带的 fdlibm 实现（与 V8 相同的版本），而不是宿主 libm——后者的低位结果会因平台而异：glibc 会把 `Math.cbrt(27)` 算成 `3.0000000000000004`。因此各平台的输出都与 Node 逐位一致。

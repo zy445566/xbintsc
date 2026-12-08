@@ -2,14 +2,40 @@
 
 > 属于[已实现语法与功能](../implemented.md) · [English](../../implemented/modules.md)
 
-实现位置：`src/parser/parser.ts`（语法）、`src/driver/modules.ts`（打包）、
-`src/driver/frontend.ts`（`parseEntry`）。
+实现位置：`src/parser/modules.ts`（语法）、`src/driver/bundler/`（模块图、
+解析与资产类型）、`src/driver/frontend.ts`（`parseEntry`）。
 
 ## 语法
 
 - `import default, { named } from "..."`、`import * as ns from "..."`（相对模块的命名空间导入会降级为合成对象字面量；扩展模块如 `path` 亦已支持）、`import "./side-effect"`、`import type`
 - `export default`、`export { a as b }`、`export *`、`export * as ns from "..."`、`export =`
-- import attributes（`with` / `assert`）
+- `import`、再导出与 `import()` 上的 import attributes（`with` / `assert`），见下
+
+## Import attributes
+
+- 语法：`import x from "./x" with { type: "json" }`、旧式 `assert { … }`、
+  `export … from "./x" with { … }`，以及 `import("./x", { with: { … } })`。
+  重复的属性键是解析错误；动态 import 的选项对象在构建时读取。
+- `type` 的值决定加载器，也决定说明符没有后缀时探测哪个后缀 ——
+  `import config from "./config" with { type: "json" }` 会加载 `config.json`，
+  即使旁边存在 `config.ts`。
+
+| `type` | 默认导出 | 无后缀说明符探测的后缀 |
+| --- | --- | --- |
+| `json` | 解析后的 JSON 值 | `.json` |
+| `text` | 文件文本（`string`） | `.txt`、`.text`、`.md`、`.html`、`.htm`、`.css`、`.svg`、`.xml`、`.csv`、`.log` |
+| `css` | 样式表文本（`string`） | `.css` |
+| `bytes` | 文件字节（`Uint8Array`） | `.bin`、`.dat`、`.wasm` |
+| `wasm` | 二进制（`Uint8Array`） | `.wasm` |
+
+- 文件会嵌入可执行文件，运行时不再读磁盘。
+- `.json` 与 `.wasm` 不带属性也能导入（由后缀决定）。显式 `type` 优先于
+  按后缀注册的资产加载器，因此 `"./page.html" with { type: "text" }` 嵌入页面
+  源码，而不是 gui 的 HTML 模块。
+- 一个文件只有一个模块形态：一处按 JSON、另一处按文本导入会报错。未知的
+  `type` 值会报错并列出支持集合；`type` 之外的属性名会被忽略。
+- `css` 返回样式表文本。xbintsc 没有 `CSSStyleSheet`，因此不会构造它
+  （见[未实现：模块系统](../unimplemented/modules.md)）。
 
 ## 运行时语义
 

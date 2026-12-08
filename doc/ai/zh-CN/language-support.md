@@ -131,8 +131,8 @@ xbintsc 编译 TypeScript 的一个**实用子集**。本页用来判断你能�
 `WebAssembly.validate`、`compile`、`instantiate`、`Module`、`Instance`、导出的
 函数/内存以及 JS 函数导入都由 vendored **wasm3** 解释器支撑（可选的 `wasm`
 链接特性，程序提到 `WebAssembly` 时自动选择；`--feature wasm` 可强制启用）。
-`i64` 值使用 BigInt，`import bytes from "./x.wasm"` 会把模块作为
-`Uint8Array` 嵌入。导出的 table/global 和非函数导入尚未包装；见
+`i64` 值使用 BigInt，`import bytes from "./x.wasm"`（或 `with { type: "wasm" }`）
+会把模块作为 `Uint8Array` 嵌入。导出的 table/global 和非函数导入尚未包装；见
 [已实现：WebAssembly](../../implemented/wasm.md) 与
 [未实现：WebAssembly](../../unimplemented/wasm.md)。
 
@@ -142,6 +142,7 @@ xbintsc 编译 TypeScript 的一个**实用子集**。本页用来判断你能�
 | --- | --- | --- |
 | ESM `import`/`export` | ✅ | |
 | 相对路径多文件打包 | ✅ | `./helper.js` 会解析到 `helper.ts` |
+| Import attributes（`with` / `assert`） | ✅ | `type: "json" \| "text" \| "css" \| "bytes" \| "wasm"`，可用于 import、再导出与 `import()`；类型决定加载器与无后缀说明符探测的后缀（`./config` + `type: "json"` 加载 `config.json`）。未知类型报错 |
 | `import * as ns`、默认导入与具名导入 | ✅ | |
 | Node 内置模块 | ✅ | 仅在 `--ext node` 下——见 [extensions.md](./extensions.md) |
 | 裸第三方 npm 包 | ⚠️ | 从 `node_modules` 解析并作为源码打包（ESM 和 CommonJS 均支持）；运行时不做包查找，循环依赖会被拒绝 |

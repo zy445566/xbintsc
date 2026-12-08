@@ -60,6 +60,11 @@ export function bundleModules(
 
   const byPath = new Map(records.map((record) => [record.path, record]));
   const dependencyOf = (record: ModuleRecord, specifier: string): ModuleRecord | undefined => {
+    /* The graph resolved every edge with its import attributes; reuse that
+     * answer so an extension-less `type: "json"` import keeps pointing at the
+     * JSON file instead of being re-resolved against `.ts` siblings. */
+    const resolved = record.dependencies.get(specifier);
+    if (resolved !== undefined) return byPath.get(resolved);
     const resolution = classifyDependency(dirname(record.path), specifier, externalSpecifiers, moduleOverrides);
     return resolution.kind === "file" ? byPath.get(resolution.path) : undefined;
   };

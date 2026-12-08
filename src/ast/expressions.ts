@@ -218,10 +218,16 @@ export interface SequenceExpression extends Node {
   readonly expressions: Expression[];
 }
 
-/** Dynamic `import(specifier)`: resolves to a Promise of the module namespace. */
+/**
+ * Dynamic `import(specifier, options)`: resolves to a Promise of the module
+ * namespace. `options` is the second argument (`{ with: { type: "json" } }`);
+ * the bundler reads its import attributes at build time, and the value itself
+ * has no runtime effect in a compiled binary.
+ */
 export interface ImportExpression extends Node {
   readonly kind: SyntaxKind.ImportExpression;
   readonly specifier: Expression;
+  readonly options?: Expression;
 }
 
 export interface PrefixUnaryExpression extends Node {

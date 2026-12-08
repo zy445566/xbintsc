@@ -10,6 +10,7 @@ import {
   type ExportDeclaration,
   type ExportSpecifier,
   type Identifier,
+  type ImportAttribute,
   type ImportClause,
   type ImportDeclaration,
   type ImportSpecifier,
@@ -19,11 +20,17 @@ import {
   type Statement,
   type StringLiteral,
 } from "../ast/nodes.js";
+import { DiagnosticCode } from "../diagnostics/diagnostic.js";
 import { propertyNameText } from "./helpers.js";
 import type { Parser } from "./parser.js";
 
 export interface ModuleMethods {
   parseImportDeclaration(this: Parser): ImportDeclaration;
+  /**
+   * Parse a `with { key: "value", … }` (or legacy `assert { … }`) clause after
+   * a module specifier. Returns an empty list when the next token is not one.
+   */
+  parseImportAttributes(this: Parser): ImportAttribute[];
   parseNamedImports(this: Parser): NamedImports;
   parseExportDeclaration(this: Parser): Statement;
   parseNamedExports(this: Parser): NamedExports;
@@ -66,22 +73,38 @@ export const moduleMethods: ModuleMethods = {
       moduleToken = this.parseExpected(TokenKind.StringLiteral);
     }
     const moduleSpecifier = this.stringLiteralFromToken(moduleToken);
-    const attributes: { name: string; value: string }[] = [];
-    if (this.at(TokenKind.WithKeyword) || (this.at(TokenKind.Identifier) && this.token.text === "assert")) {
-      this.nextToken();
-      this.parseExpected(TokenKind.OpenBrace);
-      while (!this.at(TokenKind.CloseBrace) && !this.at(TokenKind.EndOfFile)) {
-        const key = this.parsePropertyName();
-        this.parseExpected(TokenKind.Colon);
-        const valueToken = this.parseExpected(TokenKind.StringLiteral);
-        attributes.push({ name: propertyNameText(key), value: String(valueToken.value ?? "") });
-        if (this.at(TokenKind.Comma)) this.nextToken();
-        else break;
-      }
-      this.parseExpected(TokenKind.CloseBrace);
-    }
+    const attributes = this.parseImportAttributes();
     this.parseSemicolon();
-    return { kind: SyntaxKind.ImportDeclaration, importClause, moduleSpecifier, attributes, start, end: moduleSpecifier.end };
+    return { kind: SyntaxKind.ImportDeclaration, importClause, moduleSpecifier, attributes, start, end: attributes.length > 0 ? attributes[attributes.length - 1]!.end : moduleSpecifier.end };
+  },
+
+  parseImportAttributes(this: Parser): ImportAttribute[] {
+    const attributes: ImportAttribute[] = [];
+    /* `with` is unambiguously an attribute keyword here. `assert` stays an
+     * ordinary identifier unless a `{` follows, so `import x from "m"` on one
+     * line and `assert(condition)` on the next keeps working. */
+    const isWith = this.at(TokenKind.WithKeyword);
+    const isAssert =
+      !isWith && this.at(TokenKind.Identifier) && this.token.text === "assert" && this.atAhead(1, TokenKind.OpenBrace);
+    if (!isWith && !isAssert) return attributes;
+    this.nextToken();
+    this.parseExpected(TokenKind.OpenBrace);
+    const seen = new Set<string>();
+    while (!this.at(TokenKind.CloseBrace) && !this.at(TokenKind.EndOfFile)) {
+      const key = this.parsePropertyName();
+      const name = propertyNameText(key);
+      if (seen.has(name)) {
+        this.error(DiagnosticCode.DuplicateImportAttribute, `Duplicate import attribute '${name}'`, key);
+      }
+      seen.add(name);
+      this.parseExpected(TokenKind.Colon);
+      const valueToken = this.parseExpected(TokenKind.StringLiteral);
+      attributes.push({ name, value: String(valueToken.value ?? ""), start: key.start, end: valueToken.end });
+      if (this.at(TokenKind.Comma)) this.nextToken();
+      else break;
+    }
+    this.parseExpected(TokenKind.CloseBrace);
+    return attributes;
   },
 
   parseNamedImports(this: Parser): NamedImports {
@@ -146,6 +169,7 @@ export const moduleMethods: ModuleMethods = {
         this.nextToken();
         moduleSpecifier = this.stringLiteralFromToken(this.nextToken());
       }
+      const attributes = moduleSpecifier ? this.parseImportAttributes() : [];
       this.parseSemicolon();
       const decl: ExportDeclaration = {
         kind: SyntaxKind.ExportDeclaration,
@@ -153,8 +177,9 @@ export const moduleMethods: ModuleMethods = {
         exportClause: nsName ? { kind: SyntaxKind.NamespaceImport, name: nsName, start: nsName.start, end: nsName.end } : undefined,
         moduleSpecifier,
         isTypeOnly,
+        attributes,
         start,
-        end: moduleSpecifier?.end ?? nsName?.end ?? start,
+        end: attributes.length > 0 ? attributes[attributes.length - 1]!.end : (moduleSpecifier?.end ?? nsName?.end ?? start),
       };
       return decl;
     }
@@ -165,8 +190,9 @@ export const moduleMethods: ModuleMethods = {
         this.nextToken();
         if (this.at(TokenKind.StringLiteral)) moduleSpecifier = this.stringLiteralFromToken(this.nextToken());
       }
+      const attributes = moduleSpecifier ? this.parseImportAttributes() : [];
       this.parseSemicolon();
-      const decl: ExportDeclaration = { kind: SyntaxKind.ExportDeclaration, modifiers: [], exportClause: namedExports, moduleSpecifier, isTypeOnly, start, end: moduleSpecifier?.end ?? namedExports.end };
+      const decl: ExportDeclaration = { kind: SyntaxKind.ExportDeclaration, modifiers: [], exportClause: namedExports, moduleSpecifier, isTypeOnly, attributes, start, end: attributes.length > 0 ? attributes[attributes.length - 1]!.end : (moduleSpecifier?.end ?? namedExports.end) };
       return decl;
     }
     const modifiers = this.tryParseModifiers();

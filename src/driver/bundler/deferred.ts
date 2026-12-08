@@ -359,6 +359,8 @@ export function computeDeferredModules(
 ): Set<string> {
   const byPath = new Map(records.map((record) => [record.path, record]));
   const dependencyOf = (record: ModuleRecord, specifier: string): ModuleRecord | undefined => {
+    const resolved = record.dependencies.get(specifier);
+    if (resolved !== undefined) return byPath.get(resolved);
     const resolution = classifyDependency(dirname(record.path), specifier, externalSpecifiers, moduleOverrides);
     return resolution.kind === "file" ? byPath.get(resolution.path) : undefined;
   };

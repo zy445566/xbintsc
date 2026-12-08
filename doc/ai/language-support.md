@@ -137,7 +137,8 @@ See [Unimplemented: standard library](../unimplemented/stdlib.md) for the full l
 functions/memories and JS function imports are backed by the vendored **wasm3**
 interpreter (the optional `wasm` link feature, selected automatically when the
 program mentions `WebAssembly`; `--feature wasm` forces it). `i64` values are
-BigInt, and `import bytes from "./x.wasm"` embeds a module as a `Uint8Array`.
+BigInt, and `import bytes from "./x.wasm"` (or `with { type: "wasm" }`) embeds
+a module as a `Uint8Array`.
 Exported tables/globals and non-function imports are not wrapped yet; see
 [Implemented: WebAssembly](../implemented/wasm.md) and
 [Unimplemented: WebAssembly](../unimplemented/wasm.md).
@@ -148,6 +149,7 @@ Exported tables/globals and non-function imports are not wrapped yet; see
 | --- | --- | --- |
 | ESM `import` / `export` | ✅ | |
 | Relative multi-file bundling | ✅ | a `./helper.js` specifier resolves to `helper.ts` |
+| Import attributes (`with` / `assert`) | ✅ | `type: "json" \| "text" \| "css" \| "bytes" \| "wasm"` on imports, re-exports and `import()`; the type picks the loader and the extension probed for an extension-less specifier (`./config` + `type: "json"` loads `config.json`). Unknown types are an error |
 | `import * as ns`, default and named imports | ✅ | |
 | Node built-in modules | ✅ | only with `--ext node` — see [extensions.md](./extensions.md) |
 | Bare third-party npm packages | ⚠️ | resolved from `node_modules` and bundled as source (ESM and CommonJS); no runtime lookup, circular dependencies rejected |

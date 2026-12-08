@@ -75,4 +75,40 @@ console.log(result.status, existsSync(directory + "/probe.o"));
     const output = harness.runProgram(source, { extensions: true });
     expect(output).toBe('0 "child-got:hello-stdin"');
   });
+
+  it("keeps the ChildProcess prototype alive between children", () => {
+    // `xt_child_process_proto()` cached its prototype in a static slot that was
+    // never registered as a GC root. The prototype stayed reachable only through
+    // live children, so a collection after the first child finished swept it and
+    // the next `spawn()` handed back a child with no prototype methods: the
+    // following `.once()` threw "object has no callable method 'once'". Every
+    // cached prototype in the runtime is a root; this one was the exception.
+    const source = `
+      import { spawn } from "node:child_process";
+
+      if (process.argv.includes("xb-gc-child")) {
+        console.log("child-wake");
+      } else {
+        const runChild = async (): Promise<void> => {
+          const child = spawn(process.argv[0], ["xb-gc-child"], { stdio: ["ignore", "pipe", "pipe"] });
+          child.once("exit", () => {});
+          child.stdout?.once("end", () => {});
+          child.stderr?.once("end", () => {});
+          await new Promise<void>((resolve) => child.once("close", () => resolve()));
+        };
+        await runChild();
+        // Unreachable garbage: a collection here sweeps the finished child and,
+        // without the prototype as a root, the prototype only it kept alive.
+        const churn: string[] = [];
+        for (let i = 0; i < 200; i++) churn.push("x".repeat(256) + i);
+        await runChild();
+        console.log("ok " + churn.length);
+      }
+    `;
+    const output = harness.runProgram(source, {
+      extensions: true,
+      env: { XT_GC_THRESHOLD: "1" },
+    });
+    expect(output).toBe("ok 200");
+  });
 });

@@ -414,13 +414,23 @@ export const expressionMethods: ExpressionMethods = {
           return { kind: SyntaxKind.Identifier, text: "import.meta", start: importToken.start, end: metaName.end };
         }
         if (this.atAhead(1, TokenKind.OpenParen)) {
-          // Dynamic `import(specifier)`: the specifier is an expression; a
-          // string literal is what the bundler can resolve statically.
+          // Dynamic `import(specifier[, options])`: the specifier is an
+          // expression; a string literal is what the bundler can resolve
+          // statically. The options object carries import attributes
+          // (`{ with: { type: "json" } }`), which are read at build time.
           const importToken = this.nextToken();
           this.nextToken();
           const specifier = this.parseAssignmentExpression();
+          let options: Expression | undefined;
+          if (this.at(TokenKind.Comma)) {
+            this.nextToken();
+            if (!this.at(TokenKind.CloseParen)) {
+              options = this.parseAssignmentExpression();
+              if (this.at(TokenKind.Comma)) this.nextToken();
+            }
+          }
           const close = this.parseExpected(TokenKind.CloseParen);
-          return { kind: SyntaxKind.ImportExpression, specifier, start: importToken.start, end: close.end };
+          return { kind: SyntaxKind.ImportExpression, specifier, options, start: importToken.start, end: close.end };
         }
         break;
       case TokenKind.PrivateIdentifier:

@@ -11,6 +11,7 @@
 
 import { readFileSync, readdirSync, statSync, type Dirent } from "node:fs";
 import { extname, join, resolve } from "node:path";
+import { IMPORT_ASSET_EXTENSIONS } from "../driver/bundler/import-attributes.js";
 
 const WATCHED_EXTENSIONS = new Set([
   ".ts",
@@ -18,9 +19,7 @@ const WATCHED_EXTENSIONS = new Set([
   ".js",
   ".mjs",
   ".cjs",
-  ".json",
-  ".html",
-  ".css",
+  ...IMPORT_ASSET_EXTENSIONS,
 ]);
 
 const IGNORED_DIRECTORIES = new Set([

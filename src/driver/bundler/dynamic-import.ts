@@ -14,6 +14,7 @@ import {
   type CallExpression,
   type Expression,
   type Identifier,
+  type ImportAttribute,
   type ImportDeclaration,
   type ImportExpression,
   type ImportSpecifier,
@@ -25,11 +26,14 @@ import {
   type StringLiteral,
 } from "../../ast/nodes.js";
 import { deferredWrapperName } from "./deferred.js";
+import { dynamicImportAttributes } from "./import-attributes.js";
 import type { ModuleRecord } from "./types.js";
 
 export interface DynamicImportSite {
   readonly expression: ImportExpression;
   readonly specifier: string;
+  /** Statically-readable attributes of `import(spec, { with: { … } })`. */
+  readonly attributes: readonly ImportAttribute[];
 }
 
 function isNode(value: unknown): value is Node {
@@ -58,7 +62,11 @@ export function collectDynamicImportSites(sourceFile: SourceFileNode): DynamicIm
     if (node.kind !== SyntaxKind.ImportExpression) return;
     const expression = node as ImportExpression;
     if (expression.specifier.kind === SyntaxKind.StringLiteral) {
-      sites.push({ expression, specifier: (expression.specifier as StringLiteral).value });
+      sites.push({
+        expression,
+        specifier: (expression.specifier as StringLiteral).value,
+        attributes: dynamicImportAttributes(expression.options),
+      });
     }
   });
   return sites;

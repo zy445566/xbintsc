@@ -27,8 +27,13 @@ function isRelativeSpecifier(specifier: string): boolean {
  * Resolve a path on disk, tolerating TypeScript's `.js` import convention
  * (`import "./foo.js"` pointing at `foo.ts`) and Node's directory/`index`
  * conventions.
+ *
+ * `probeSuffixes` comes from an import attribute: a declared `type: "json"`
+ * makes `./config` probe `config.json` before the ordinary `.ts` / `.js`
+ * candidates, so the declared type — not a same-named source file — decides
+ * what is loaded.
  */
-function resolvePath(base: string): string | undefined {
+function resolvePath(base: string, probeSuffixes: readonly string[] = []): string | undefined {
   // A JavaScript specifier may refer to a TypeScript source that will emit it
   // (`import "./foo.js"` pointing at `foo.ts`). Probe the matching TypeScript
   // extensions after the literal path: `.js`/`.jsx` -> `.ts`/`.tsx`,
@@ -55,6 +60,10 @@ function resolvePath(base: string): string | undefined {
   for (const candidate of candidates) {
     if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
   }
+  for (const suffix of probeSuffixes) {
+    const candidate = base + suffix;
+    if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
+  }
   for (const suffix of RESOLVE_SUFFIXES) {
     const candidate = base + suffix;
     if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
@@ -64,10 +73,10 @@ function resolvePath(base: string): string | undefined {
 }
 
 /** Resolve a directory to its package entry or an `index` file. */
-function resolveDirectory(directory: string): string | undefined {
+function resolveDirectory(directory: string, probeSuffixes: readonly string[] = []): string | undefined {
   const pkg = readPackageJson(directory);
   if (pkg && typeof pkg.main === "string") {
-    const main = resolvePath(resolve(directory, pkg.main));
+    const main = resolvePath(resolve(directory, pkg.main), probeSuffixes);
     if (main) return main;
   }
   for (const suffix of INDEX_SUFFIXES) {
@@ -77,8 +86,8 @@ function resolveDirectory(directory: string): string | undefined {
   return undefined;
 }
 
-function resolveModule(fromDir: string, specifier: string): string | undefined {
-  return resolvePath(resolve(fromDir, specifier));
+function resolveModule(fromDir: string, specifier: string, probeSuffixes: readonly string[] = []): string | undefined {
+  return resolvePath(resolve(fromDir, specifier), probeSuffixes);
 }
 
 function readPackageJson(directory: string): PackageJson | undefined {
@@ -107,7 +116,11 @@ function splitPackageSpecifier(specifier: string): { packageName: string; subpat
  * `module`/`main`/`index`. Packages that only ship CommonJS resolve here too;
  * their `require` calls are then rejected during code generation.
  */
-function resolveNodePackage(fromDir: string, specifier: string): string | undefined {
+function resolveNodePackage(
+  fromDir: string,
+  specifier: string,
+  probeSuffixes: readonly string[] = [],
+): string | undefined {
   const { packageName, subpath } = splitPackageSpecifier(specifier);
   if (!packageName || packageName.startsWith(".")) return undefined;
   let directory = fromDir;
@@ -115,8 +128,8 @@ function resolveNodePackage(fromDir: string, specifier: string): string | undefi
     const packageDir = join(directory, "node_modules", packageName);
     if (existsSync(packageDir) && statSync(packageDir).isDirectory()) {
       const resolved = subpath
-        ? resolvePackageSubpath(packageDir, subpath)
-        : resolvePackageEntry(packageDir);
+        ? resolvePackageSubpath(packageDir, subpath, probeSuffixes)
+        : resolvePackageEntry(packageDir, probeSuffixes);
       if (resolved) return resolved;
     }
     const parent = dirname(directory);
@@ -125,44 +138,52 @@ function resolveNodePackage(fromDir: string, specifier: string): string | undefi
   }
 }
 
-function resolvePackageEntry(packageDir: string): string | undefined {
+function resolvePackageEntry(packageDir: string, probeSuffixes: readonly string[] = []): string | undefined {
   const pkg = readPackageJson(packageDir);
   if (pkg) {
     const exported = resolveExportTarget(subpathValue(pkg.exports, "."));
     if (exported) {
-      const resolved = resolvePath(resolve(packageDir, exported));
+      const resolved = resolvePath(resolve(packageDir, exported), probeSuffixes);
       if (resolved) return resolved;
     }
     if (typeof pkg.module === "string") {
-      const resolved = resolvePath(resolve(packageDir, pkg.module));
+      const resolved = resolvePath(resolve(packageDir, pkg.module), probeSuffixes);
       if (resolved) return resolved;
     }
     if (typeof pkg.main === "string") {
-      const resolved = resolvePath(resolve(packageDir, pkg.main));
+      const resolved = resolvePath(resolve(packageDir, pkg.main), probeSuffixes);
       if (resolved) return resolved;
     }
   }
-  return resolveDirectory(packageDir);
+  return resolveDirectory(packageDir, probeSuffixes);
 }
 
-function resolvePackageSubpath(packageDir: string, subpath: string): string | undefined {
+function resolvePackageSubpath(
+  packageDir: string,
+  subpath: string,
+  probeSuffixes: readonly string[] = [],
+): string | undefined {
   const pkg = readPackageJson(packageDir);
   const exported = resolveExportTarget(subpathValue(pkg?.exports, `./${subpath}`));
   if (exported) {
-    const resolved = resolvePath(resolve(packageDir, exported));
+    const resolved = resolvePath(resolve(packageDir, exported), probeSuffixes);
     if (resolved) return resolved;
   }
-  return resolvePath(join(packageDir, subpath));
+  return resolvePath(join(packageDir, subpath), probeSuffixes);
 }
 
 /** Resolve a package-internal `#name` import through the package `imports` map. */
-function resolvePackageImport(fromDir: string, specifier: string): string | undefined {
+function resolvePackageImport(
+  fromDir: string,
+  specifier: string,
+  probeSuffixes: readonly string[] = [],
+): string | undefined {
   let directory = fromDir;
   for (;;) {
     const pkg = readPackageJson(directory);
     const target = importsValue(pkg?.imports, specifier);
     if (target) {
-      const resolved = resolvePath(resolve(directory, target));
+      const resolved = resolvePath(resolve(directory, target), probeSuffixes);
       if (resolved) return resolved;
     }
     const parent = dirname(directory);
@@ -256,12 +277,17 @@ function resolveExportTarget(target: unknown): string | undefined {
  * modules (extension modules and `node:` builtins) are left for code
  * generation; relative paths and `node_modules` packages are resolved to a
  * source file to bundle; a relative path that does not exist is an error.
+ *
+ * `probeSuffixes` is the extension list an import attribute contributes
+ * (`type: "json"` adds `.json`); it is probed before the ordinary `.ts`/`.js`
+ * candidates.
  */
 export function classifyDependency(
   fromDir: string,
   specifier: string,
   externalSpecifiers: ReadonlySet<string>,
   moduleOverrides?: Readonly<Record<string, string>>,
+  probeSuffixes: readonly string[] = [],
 ): DependencyResolution {
   const override = moduleOverrides?.[specifier];
   if (override !== undefined) {
@@ -271,12 +297,12 @@ export function classifyDependency(
     return { kind: "external" };
   }
   if (specifier.startsWith("#")) {
-    const resolved = resolvePackageImport(fromDir, specifier);
+    const resolved = resolvePackageImport(fromDir, specifier, probeSuffixes);
     return resolved ? { kind: "file", path: resolved } : { kind: "missing" };
   }
   const resolved = isRelativeSpecifier(specifier)
-    ? resolveModule(fromDir, specifier)
-    : resolveNodePackage(fromDir, specifier);
+    ? resolveModule(fromDir, specifier, probeSuffixes)
+    : resolveNodePackage(fromDir, specifier, probeSuffixes);
   if (resolved) return { kind: "file", path: resolved };
   // A bare specifier that is not a file may still be a platform module the
   // generator knows about (e.g. when the caller passes no extension registry).

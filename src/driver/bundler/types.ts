@@ -30,6 +30,13 @@ export interface ModuleRecord {
    * per-module bindings lowered by the bundler.
    */
   commonjs: boolean;
+  /**
+   * Import specifier → the absolute path the graph resolved it to. Resolution
+   * can depend on an import attribute (`type: "json"` probes `.json` first),
+   * so later bundling passes look the path up here instead of resolving the
+   * specifier a second time without its attributes.
+   */
+  readonly dependencies: Map<string, string>;
   /** Synthetic `module` object for a CommonJS module (`<prefix>$cjs_module`). */
   cjsModule?: string;
   /**

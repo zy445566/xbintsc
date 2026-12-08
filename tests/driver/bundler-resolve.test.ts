@@ -28,6 +28,25 @@ function resolveFile(directory: string, specifier: string): ReturnType<typeof cl
 }
 
 describe("classifyDependency", () => {
+  it("probes the suffix an import attribute declares", () => {
+    const directory = writeFiles({
+      "data.ts": "",
+      "data.json": "",
+      "node_modules/pkg/data.json": "",
+    });
+    /* Without an attribute the ordinary `.ts` probe wins. */
+    expect(resolveFile(directory, "./data")).toEqual({ kind: "file", path: join(directory, "data.ts") });
+    /* `type: "json"` probes `.json` first. */
+    expect(classifyDependency(directory, "./data", NONE, undefined, [".json"])).toEqual({
+      kind: "file",
+      path: join(directory, "data.json"),
+    });
+    expect(classifyDependency(directory, "pkg/data", NONE, undefined, [".json"])).toEqual({
+      kind: "file",
+      path: join(directory, "node_modules", "pkg", "data.json"),
+    });
+  });
+
   it("resolves relative, extensionless and directory-index files", () => {
     const directory = writeFiles({ "util.ts": "", "other.tsx": "", "dir/index.ts": "" });
     expect(resolveFile(directory, "./util")).toEqual({ kind: "file", path: join(directory, "util.ts") });

@@ -21,6 +21,7 @@ export enum DiagnosticCode {
   DuplicateDefault = 2006,
   InvalidTypeSyntax = 2007,
   NestingTooDeep = 2008,
+  DuplicateImportAttribute = 2009,
 
   // Binder 3xxx
   DuplicateIdentifier = 3001,
@@ -46,6 +47,8 @@ export enum DiagnosticCode {
   CircularDependency = 6005,
   /** An optional link feature was requested but its archive is unavailable. */
   LinkFeatureUnavailable = 6006,
+  /** An import attribute names an unsupported `type`, or two imports disagree. */
+  InvalidImportAttribute = 6007,
 }
 
 export interface Diagnostic {

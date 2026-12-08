@@ -2,14 +2,43 @@
 
 > Part of [Implemented syntax and features](../implemented.md) · [简体中文](../zh-CN/implemented/modules.md)
 
-Location: `src/parser/parser.ts` (syntax), `src/driver/modules.ts` (bundling),
-`src/driver/frontend.ts` (`parseEntry`).
+Location: `src/parser/modules.ts` (syntax), `src/driver/bundler/` (module graph,
+resolution and typed assets), `src/driver/frontend.ts` (`parseEntry`).
 
 ## Syntax
 
 - `import default, { named } from "..."`, `import * as ns from "..."` (namespace imports of relative modules are lowered to a synthetic object literal; extension modules such as `path` are also supported), `import "./side-effect"`, `import type`
 - `export default`, `export { a as b }`, `export *`, `export * as ns from "..."`, `export =`
-- Import attributes (`with` / `assert`)
+- Import attributes (`with` / `assert`) on imports, re-exports and `import()`; see below
+
+## Import attributes
+
+- Syntax: `import x from "./x" with { type: "json" }`, the legacy
+  `assert { … }` spelling, `export … from "./x" with { … }`, and
+  `import("./x", { with: { … } })`. A duplicate attribute key is a parse error.
+  The options object of a dynamic import is read at build time.
+- The `type` value selects the module loader and the extension probed when the
+  specifier has none — `import config from "./config" with { type: "json" }`
+  loads `config.json` even when a `config.ts` sibling exists.
+
+| `type` | Default export | Extensions probed for an extension-less specifier |
+| --- | --- | --- |
+| `json` | the parsed JSON value | `.json` |
+| `text` | the file's text as a `string` | `.txt`, `.text`, `.md`, `.html`, `.htm`, `.css`, `.svg`, `.xml`, `.csv`, `.log` |
+| `css` | the stylesheet text as a `string` | `.css` |
+| `bytes` | the file's bytes as a `Uint8Array` | `.bin`, `.dat`, `.wasm` |
+| `wasm` | the binary as a `Uint8Array` | `.wasm` |
+
+- The file is embedded in the executable; nothing is read from disk at run time.
+- `.json` and `.wasm` imports also work without an attribute (the extension
+  decides). An explicit `type` wins over an extension asset loader, so
+  `"./page.html" with { type: "text" }` embeds the page source instead of the
+  gui HTML module.
+- One file is one module: importing it as JSON in one place and as text in
+  another is an error. An unknown `type` value is an error naming the supported
+  set; attribute names other than `type` are ignored.
+- `css` yields the stylesheet text. xbintsc has no `CSSStyleSheet`, so it does
+  not construct one (see [Unimplemented: module system](../unimplemented/modules.md)).
 
 ## Runtime semantics
 

@@ -10,6 +10,59 @@ import { describeE2E } from "./harness.js";
 describeE2E("end-to-end module bundling", (harness) => {
   const { runProgram } = harness;
 
+  it("imports an extension-less JSON module selected by its type attribute", () => {
+    const source = `
+      import config from "./config" with { type: "json" };
+      console.log(config.answer);
+    `;
+    expect(runProgram(source, { files: { "config.json": '{"answer":42}' } })).toBe("42");
+  });
+
+  it("imports text and byte assets", () => {
+    const source = `
+      import note from "./note" with { type: "text" };
+      import blob from "./blob.bin" with { type: "bytes" };
+      console.log(note.trim(), blob.length, blob[0]);
+    `;
+    expect(
+      runProgram(source, { files: { "note.txt": "hi\n", "blob.bin": "abc\n" } }),
+    ).toBe("hi 4 97");
+  });
+
+  it("keeps a UTF-8 text asset's characters intact", () => {
+    const source = `
+      import note from "./note.txt" with { type: "text" };
+      console.log(note.length, note.charCodeAt(0), JSON.stringify(note));
+    `;
+    expect(runProgram(source, { files: { "note.txt": "é😀" } })).toBe('3 233 "é😀"');
+  });
+
+  it("re-exports an attributed JSON module", () => {
+    const source = `
+      import { config } from "./barrel";
+      console.log(config.answer);
+    `;
+    expect(
+      runProgram(source, {
+        files: {
+          "data.json": '{"answer":42}',
+          "barrel.ts": 'export { default as config } from "./data" with { type: "json" };',
+        },
+      }),
+    ).toBe("42");
+  });
+
+  it("loads a dynamic import that carries attributes", () => {
+    const source = `
+      async function main() {
+        const loaded = await import("./config", { with: { type: "json" } });
+        console.log(loaded.default.answer);
+      }
+      main();
+    `;
+    expect(runProgram(source, { files: { "config.json": '{"answer":42}' } })).toBe("42");
+  });
+
   it("supports import and export across modules", () => {
     writeFileSync(
       join(harness.workdir, "math_dep.ts"),

@@ -212,8 +212,8 @@ export class ParserContext {
     return this.token;
   }
 
-  error(code: DiagnosticCode, message: string, token: Token = this.token): void {
-    this.diagnostics.error(code, message, { start: token.start, end: token.end }, this.source.fileName);
+  error(code: DiagnosticCode, message: string, at: Token | { readonly start: number; readonly end: number } = this.token): void {
+    this.diagnostics.error(code, message, { start: at.start, end: at.end }, this.source.fileName);
     if (this.speculating > 0) throw new SpeculationError();
   }
 

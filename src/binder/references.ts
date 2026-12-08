@@ -254,9 +254,12 @@ export const referenceMethods: ReferenceMethods = {
         for (const argument of call.arguments) this.bindNode(argument, scope);
         return;
       }
-      case SyntaxKind.ImportExpression:
-        this.bindNode((node as unknown as { specifier: Expression }).specifier, scope);
+      case SyntaxKind.ImportExpression: {
+        const expression = node as unknown as { specifier: Expression; options?: Expression };
+        this.bindNode(expression.specifier, scope);
+        if (expression.options) this.bindNode(expression.options, scope);
         return;
+      }
       default:
         break;
     }

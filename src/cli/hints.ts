@@ -151,6 +151,7 @@ export function documentationFor(diagnostic: Diagnostic): DocumentationPointer |
     case DiagnosticCode.DuplicateDefault:
     case DiagnosticCode.InvalidTypeSyntax:
     case DiagnosticCode.NestingTooDeep:
+    case DiagnosticCode.DuplicateImportAttribute:
     case DiagnosticCode.DuplicateIdentifier:
     case DiagnosticCode.CannotFindName:
     case DiagnosticCode.IllegalRedeclaration:
@@ -194,6 +195,12 @@ export function documentationFor(diagnostic: Diagnostic): DocumentationPointer |
       return {
         text: "xbintsc does not support circular imports; move the shared binding into a third module",
         path: "doc/unimplemented/modules.md",
+      };
+
+    case DiagnosticCode.InvalidImportAttribute:
+      return {
+        text: "an import `type` attribute must be one of `json`, `text`, `css`, `bytes` or `wasm`; see the module system page",
+        path: "doc/implemented/modules.md",
       };
 
     /* TS3001/TS3002 also reach here through the generic subset hint above;

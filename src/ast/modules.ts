@@ -34,11 +34,24 @@ export interface ImportClause extends Node {
   readonly isTypeOnly: boolean;
 }
 
+/**
+ * One `name: "value"` pair of an import attributes clause
+ * (`with { type: "json" }`). The clause is metadata for the module loader, not
+ * a runtime node, so it deliberately has no `SyntaxKind`; `start`/`end` cover
+ * the pair for diagnostics.
+ */
+export interface ImportAttribute {
+  readonly name: string;
+  readonly value: string;
+  readonly start: number;
+  readonly end: number;
+}
+
 export interface ImportDeclaration extends Node {
   readonly kind: SyntaxKind.ImportDeclaration;
   readonly importClause?: ImportClause;
   readonly moduleSpecifier: StringLiteral;
-  readonly attributes: { name: string; value: string }[];
+  readonly attributes: ImportAttribute[];
 }
 
 export interface ExportSpecifier extends Node {
@@ -59,6 +72,7 @@ export interface ExportDeclaration extends Node {
   readonly exportClause?: NamedExports | NamespaceExport;
   readonly moduleSpecifier?: StringLiteral;
   readonly isTypeOnly: boolean;
+  readonly attributes: ImportAttribute[];
 }
 
 export interface NamespaceExport extends Node {

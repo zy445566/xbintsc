@@ -50,13 +50,22 @@ describe("watch fingerprint", () => {
     writeFileSync(join(directory, "app.ts"), "console.log(1);");
     const before = fingerprintTree(directory);
 
-    writeFileSync(join(directory, "notes.md"), "not source");
+    writeFileSync(join(directory, "notes.tmp"), "not source");
     mkdirSync(join(directory, "build"));
     writeFileSync(join(directory, "build", "app.js"), "output");
     mkdirSync(join(directory, "node_modules", "pkg"), { recursive: true });
     writeFileSync(join(directory, "node_modules", "pkg", "index.ts"), "dependency");
 
     expect(fingerprintTree(directory)).toBe(before);
+  });
+
+  it("tracks extensions a typed import can load", () => {
+    const directory = temporaryDirectory();
+    writeFileSync(join(directory, "app.ts"), "console.log(1);");
+    const before = fingerprintTree(directory);
+
+    writeFileSync(join(directory, "notes.md"), "imported as text");
+    expect(fingerprintTree(directory)).not.toBe(before);
   });
 });
 

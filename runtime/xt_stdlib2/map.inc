@@ -40,6 +40,20 @@ static int xt_map_delete(xt_map *map, xt_value key) {
   return 1;
 }
 
+/* Add every entry an arbitrary iterable yields: arrays, Maps, Sets, generators
+ * and objects with `[Symbol.iterator]` all go through the iteration protocol,
+ * so `new Map(otherMap)` and `new Map(map.entries())` work like JavaScript
+ * rather than silently producing an empty map. */
+static void xt_map_add_iterable(xt_map *map, xt_value iterable) {
+  xt_value iterator = xt_iter_open(iterable);
+  int32_t index = 0;
+  while (xt_truthy(xt_iter_has(iterator, xt_number((double)index)))) {
+    xt_array *pair = xt_as_array(xt_iter_value(iterator, xt_number((double)index)));
+    if (pair && pair->length >= 2) xt_map_set(map, pair->items[0], pair->items[1]);
+    index++;
+  }
+}
+
 xt_value xt_map_ctor(int32_t argc, xt_value *argv) {
   xt_map *map = (xt_map *)xt_alloc(sizeof(xt_map), XT_OBJECT_KIND_MAP);
   map->keys = NULL; map->values = NULL; map->count = 0; map->capacity = 0;
@@ -50,6 +64,8 @@ xt_value xt_map_ctor(int32_t argc, xt_value *argv) {
       xt_array *pair = xt_as_array(array->items[i]);
       if (pair && pair->length >= 2) xt_map_set(map, pair->items[0], pair->items[1]);
     }
+  } else if (!XT_IS_UNDEFINED(iterable) && !XT_IS_NULL(iterable)) {
+    xt_map_add_iterable(map, iterable);
   }
   return XT_FROM_PTR(XT_TAG_OBJECT, map);
 }

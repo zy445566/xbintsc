@@ -124,6 +124,19 @@ static int xt_set_delete(xt_set_object *set, xt_value value) {
   return 1;
 }
 
+/* Add every value an arbitrary iterable yields. `new Set(map.values())`,
+ * `new Set(otherSet)` and generators must produce their contents instead of an
+ * empty set, matching JavaScript (and allowing code such as
+ * `new Set(someMap.values())` to derive a set in compiled programs). */
+static void xt_set_add_iterable(xt_set_object *set, xt_value iterable) {
+  xt_value iterator = xt_iter_open(iterable);
+  int32_t index = 0;
+  while (xt_truthy(xt_iter_has(iterator, xt_number((double)index)))) {
+    xt_set_add(set, xt_iter_value(iterator, xt_number((double)index)));
+    index++;
+  }
+}
+
 xt_value xt_set_ctor(int32_t argc, xt_value *argv) {
   xt_set_object *set = (xt_set_object *)xt_alloc(sizeof(xt_set_object), XT_OBJECT_KIND_SET);
   set->values = NULL; set->count = 0; set->capacity = 0;
@@ -131,6 +144,8 @@ xt_value xt_set_ctor(int32_t argc, xt_value *argv) {
   if (XT_IS_ARRAY(iterable)) {
     xt_array *array = xt_as_array(iterable);
     for (uint32_t i = 0; i < array->length; i++) xt_set_add(set, array->items[i]);
+  } else if (!XT_IS_UNDEFINED(iterable) && !XT_IS_NULL(iterable)) {
+    xt_set_add_iterable(set, iterable);
   }
   return XT_FROM_PTR(XT_TAG_OBJECT, set);
 }

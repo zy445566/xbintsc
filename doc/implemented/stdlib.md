@@ -51,6 +51,7 @@ own pages: [Collections](./collections.md), [Typed arrays and binary data](./typ
 - Immutable helpers: `toReversed` / `toSorted` / `toSpliced` / `with`.
 - Statics: `Array.isArray` / `of` / `from`.
 - Default `sort` is stable and compares string forms, like Node; assigning `arr.length` truncates or extends the array.
+- Property keys follow `ToPropertyKey`: an index reads or writes an element, while a numeric key that is not a canonical index (`arr[-1]`, `arr[1.5]`) and any non-index string key are ordinary own properties — they do not change `length`, they show up in `Object.keys` / `for...in` / `hasOwnProperty` / `in`, and `delete` removes them. jsdiff's Myers diff stores its diagonal paths as `bestPath[-1]`, so dropping those writes broke `diffLines` and `structuredPatch`.
 - `flat(depth)` applies ToIntegerOrInfinity to the argument once: `flat(Infinity)` and `flat(1e100)` flatten completely, `flat()` is `flat(1)`, and `NaN` / negative depths flatten nothing.
 
 ## Numbers, BigInt and Math

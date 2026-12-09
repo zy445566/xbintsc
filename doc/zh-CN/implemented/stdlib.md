@@ -43,6 +43,7 @@
 - 不可变方法：`toReversed` / `toSorted` / `toSpliced` / `with`。
 - 静态：`Array.isArray` / `of` / `from`。
 - 默认 `sort` 稳定，并按字符串形式比较（与 Node 一致）；对 `arr.length` 赋值会截断 / 扩展数组。
+- 属性键遵循 `ToPropertyKey`：索引读写数组元素，而非规范索引的数字键（`arr[-1]`、`arr[1.5]`）与任何非索引字符串键都是普通自有属性——不改变 `length`，会出现在 `Object.keys` / `for...in` / `hasOwnProperty` / `in` 中，`delete` 可删除。jsdiff 的 Myers diff 用 `bestPath[-1]` 保存对角线路径，丢弃这类写入会导致 `diffLines` / `structuredPatch` 失败。
 - `flat(depth)` 对实参做一次 ToIntegerOrInfinity：`flat(Infinity)` 与 `flat(1e100)` 完全展平，`flat()` 等价于 `flat(1)`，`NaN` / 负数不展平。
 
 ## 数字、BigInt 与 Math

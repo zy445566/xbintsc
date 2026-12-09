@@ -99,6 +99,28 @@ xt_value xt_get(xt_value target, xt_value key) {  if (target == XT_UNDEFINED || 
       if (proto != XT_UNDEFINED && proto != XT_NULL) return xt_get(proto, key);
       return XT_UNDEFINED;
     }
+    /* A numeric key that is not a canonical index (`arr[-1]`, `arr[1.5]`,
+     * `arr[2**32]`) is an ordinary property name, exactly as `ToPropertyKey`
+     * specifies: `arr[-1]` stores `"-1"`, not element `-1`. jsdiff's Myers
+     * diff keeps its diagonal paths in `bestPath[diagonalPath]` and starts at
+     * -1, so dropping those writes made `diffLines` fail to find a diff and
+     * return `undefined`. */
+    if (XT_IS_NUMBER(key)) {
+      uint32_t numeric = 0;
+      if (xt_index_key(key, &numeric) <= 0) {
+        xt_value name = xt_to_property_key(key);
+        xt_value extra = xt_array_extra((xt_array *)XT_GET_PTR(target), 0);
+        if (extra != XT_UNDEFINED) {
+          xt_value value = xt_object_get(extra, name);
+          if (value != XT_UNDEFINED) return value;
+        }
+        xt_value method = xt_method_value(target, name);
+        if (method != XT_UNDEFINED) return method;
+        xt_value proto = ((xt_array *)XT_GET_PTR(target))->prototype;
+        if (proto != XT_UNDEFINED && proto != XT_NULL) return xt_get(proto, name);
+        return XT_UNDEFINED;
+      }
+    }
     return xt_array_get(target, key);
   }
   if (XT_IS_FUNCTION(target)) {
@@ -311,6 +333,15 @@ xt_value xt_set(xt_value target, xt_value key, xt_value value) {
     if (xt_is_symbol(key)) {
       return xt_object_set(xt_array_extra((xt_array *)XT_GET_PTR(target), 1), key, value);
     }
+    /* `arr[-1] = x` stores an ordinary "-1" property; it never extends the
+     * array or touches element -1 (see `xt_get`). */
+    if (XT_IS_NUMBER(key)) {
+      uint32_t numeric = 0;
+      if (xt_index_key(key, &numeric) <= 0) {
+        return xt_object_set(xt_array_extra((xt_array *)XT_GET_PTR(target), 1),
+                             xt_to_property_key(key), value);
+      }
+    }
     return xt_array_set(target, key, value);
   }
   if (XT_IS_FUNCTION(target)) return xt_object_set(target, key, value);
@@ -411,7 +442,26 @@ xt_value xt_delete(xt_value value, xt_value key) {
     return XT_TRUE;
   }
   if (XT_IS_ARRAY(value)) {
-    if (!xt_is_symbol(key)) xt_array_set(value, key, XT_UNDEFINED);
+    xt_array *array = (xt_array *)XT_GET_PTR(value);
+    xt_value propertyKey = xt_to_property_key(key);
+    uint32_t index = 0;
+    if (XT_IS_STRING(propertyKey) && xt_key_is_array_index(xt_as_string(propertyKey), &index)) {
+      if (index < array->length) array->items[index] = XT_UNDEFINED;
+      return XT_TRUE;
+    }
+    /* `delete arr[-1]` and `delete arr.name` remove the side property; every
+     * other key (including `length`) is not removable. */
+    if (XT_IS_OBJECT(array->extra)) {
+      xt_object *extra = (xt_object *)XT_GET_PTR(array->extra);
+      for (uint32_t i = 0; i < extra->count; i++) {
+        if (xt_property_key_equals(extra->properties[i].key, propertyKey)) {
+          for (uint32_t j = i + 1; j < extra->count; j++) extra->properties[j - 1] = extra->properties[j];
+          extra->count--;
+          xt_object_shape_changed(extra);
+          break;
+        }
+      }
+    }
     return XT_TRUE;
   }
   return XT_TRUE;

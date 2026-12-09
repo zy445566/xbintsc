@@ -15,7 +15,7 @@
 | `Number.prototype.toString(radix)` 小数位 | 2 的幂次基数精确且与 Node 完全一致；其他基数会在能往返解析（半个 ULP）时停止，但采用*截断*而非四舍五入，因此 Node 输出最短舍入形式时可能多出几位（如 `(0.7071).toString(3)`） |
 | `Function(...)` / `new Function(...)` | 会抛出异常，因为 xbintsc 没有动态代码求值。写成 `try { new Function("...")() } catch {}` 的特性检测会走非 eval 分支，与受 CSP 限制的环境一致；此前会静默返回空函数 |
 | `for...in` | 枚举对象 / 数组 / 字符串的自身键；不含原型链属性 |
-| 数组越界 / 稀疏 | 越界访问返回 `undefined`；对 `arr.length` 赋值会截断 / 扩展，但不区分稀疏空洞 |
+| 数组越界 / 稀疏 | 越界访问返回 `undefined`；对 `arr.length` 赋值会截断 / 扩展，但不区分稀疏空洞（空洞读出 `undefined`，`0 in 稀疏数组` 会返回 `true`）。`arr[-1]` 等非索引键是普通自有属性，符合 ECMAScript |
 | 内存管理 | 非移动标记-清扫回收器（在 `xt_alloc` 之后）：显式根、子系统根提供者与保守 C 栈扫描。单线程、stop-the-world；无移动/压缩与分代 |
 | 函数 `arity` / 调用参数个数 | 对本地可见函数的直接调用由默认[语义检查](../implemented/checker.md)校验（`TS4004`）；通过属性、导入、展开实参或重新赋值后的绑定发起的调用不校验。`fn.length` 报告声明的 arity |
 | `async` / `await` | 已在栈式协程上真实挂起；`await` 总会排入一次微任务（非 Promise 与已 settle 的 Promise 也一样），因此与 pending `.then` 回调的交错顺序符合规范。顶层 `await` 会阻塞事件循环等待，而不是让出模块主体。`fs/promises` 与 `fetch` 把阻塞工作 offload 到 4 线程池并在 reactor 上 settle。异步生成器可在 `await` 与 `yield` 处挂起，`for await...of` 每次迭代等待一步 |

@@ -316,7 +316,7 @@ static xt_value xt_ta_method_keys(xt_value self, xt_value env, int32_t argc, xt_
   int32_t length = (int32_t)xt_ta_length(self);
   xt_value out = xt_array_new(0, NULL);
   for (int32_t i = 0; i < length; i++) xt_array_push(out, xt_number((double)i));
-  return out;
+  return xt_array_iterator_kind(out, 0);
 }
 
 static xt_value xt_ta_method_values(xt_value self, xt_value env, int32_t argc, xt_value *argv) {
@@ -326,7 +326,7 @@ static xt_value xt_ta_method_values(xt_value self, xt_value env, int32_t argc, x
   int32_t length = (int32_t)xt_ta_length(self);
   xt_value out = xt_array_new(0, NULL);
   for (int32_t i = 0; i < length; i++) xt_array_push(out, xt_ta_element(self, (uint32_t)i));
-  return out;
+  return xt_array_iterator_kind(out, 0);
 }
 
 static xt_value xt_ta_method_entries(xt_value self, xt_value env, int32_t argc, xt_value *argv) {
@@ -341,5 +341,5 @@ static xt_value xt_ta_method_entries(xt_value self, xt_value env, int32_t argc, 
     xt_array_push(pair, xt_ta_element(self, (uint32_t)i));
     xt_array_push(out, pair);
   }
-  return out;
+  return xt_array_iterator_kind(out, 0);
 }

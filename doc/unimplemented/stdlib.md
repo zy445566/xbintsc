@@ -51,7 +51,7 @@ element writes, and `fill` / `set` / `slice` / `subarray` / `join` / `toString` 
 | Feature | Status |
 | --- | --- |
 | `subarray` | ✓ returns a view over the same buffer; `slice` copies |
-| `keys` / `values` / `entries` | ~ return arrays, not iterator objects |
+| `keys` / `values` / `entries` | ✓ return iterator objects with `next()` (themselves iterable), in insertion order |
 | `ArrayBuffer` / `DataView` / `.buffer` / `.byteOffset` semantics | ✓ `ArrayBuffer` (`slice`, `isView`), `DataView` (big-endian by default, `littleEndian` option), typed arrays backed by a buffer and exposing `.buffer` / `.byteOffset`; `new X(buffer, offset, length)` creates views |
 | `BigInt64Array` / `BigUint64Array` | ✗ not implemented |
 | `instanceof` built-in constructors | ✓ `instanceof Array` / `Object` / `Map` / `Set` / `Date` / `RegExp` / `Promise` / `Error` family / typed arrays are recognised by name **and through a first-class constructor value** (`const A = Array; x instanceof A`); constructors can be stored, passed, aliased, called and used with `new` |

@@ -283,23 +283,11 @@ xt_value xt_ext_array_method(xt_value target, const char *method, int32_t argc, 
     return acc;
   }
   if (strcmp(method, "toString") == 0) return xt_call_method(target, xt_string_from_cstr("join"), 0, NULL);
-  if (strcmp(method, "keys") == 0 || strcmp(method, "values") == 0 || strcmp(method, "entries") == 0) {
-    xt_array *array = xt_as_array(target);
-    xt_value out = xt_array_new(0, NULL);
-    if (!array) return out;
-    int key = strcmp(method, "keys") == 0;
-    int entries = strcmp(method, "entries") == 0;
-    for (uint32_t i = 0; i < array->length; i++) {
-      if (entries) {
-        xt_value pair = xt_array_new(0, NULL);
-        xt_array_push(pair, xt_number((double)i));
-        xt_array_push(pair, array->items[i]);
-        xt_array_push(out, pair);
-      } else if (key) xt_array_push(out, xt_number((double)i));
-      else xt_array_push(out, array->items[i]);
-    }
-    return out;
-  }
+  /* Iterator objects, not arrays: `arr.keys().next()` is the only way to read
+   * the first index without materializing every one. */
+  if (strcmp(method, "keys") == 0) return xt_array_iterator_kind(target, 1);
+  if (strcmp(method, "values") == 0) return xt_array_iterator_kind(target, 0);
+  if (strcmp(method, "entries") == 0) return xt_array_iterator_kind(target, 2);
   *handled = 0;
   return XT_UNDEFINED;
 }

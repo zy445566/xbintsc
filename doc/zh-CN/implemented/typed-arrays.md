@@ -10,7 +10,7 @@
 - 构造：`new X(n)` / `new X(可迭代)` / `new X(buffer[, offset[, length]])` / `X.from` / `X.of`。
 - 属性：`length` / `byteLength` / `byteOffset` / `.buffer` / `BYTES_PER_ELEMENT`。
 - 元素读写按类型强制（`ToIntN` / `ToUintN`、`Uint8ClampedArray` 舍入、`Float32` 单精度舍入）。
-- 原型方法：`fill` / `set` / `slice` / `subarray` / `join` / `toString` / `indexOf` / `lastIndexOf` / `includes` / `forEach` / `map` / `filter` / `every` / `some` / `find` / `findIndex` / `reduce` / `reverse` / `sort` / `copyWithin` / `at` / `keys` / `values` / `entries`。迭代器方法仍返回数组，而非迭代器对象。
+- 原型方法：`fill` / `set` / `slice` / `subarray` / `join` / `toString` / `indexOf` / `lastIndexOf` / `includes` / `forEach` / `map` / `filter` / `every` / `some` / `find` / `findIndex` / `reduce` / `reverse` / `sort` / `copyWithin` / `at` / `keys` / `values` / `entries`。`keys` / `values` / `entries` 返回带 `next()` 且自身可迭代的迭代器对象，而非数组。
 - 类型化数组是 `ArrayBuffer` 上的视图；`subarray` 共享缓冲区，`slice` 复制。
 - 元素访问是直接内存访问，而不是属性查找：`ArrayBuffer` 持有一整块 `uint8_t`
   字节（分配种类 `XT_OBJECT_KIND_ARRAY_BUFFER`），视图在构造时解析出该内存块

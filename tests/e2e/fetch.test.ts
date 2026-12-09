@@ -244,7 +244,7 @@ describeWithClang("fetch builtin", () => {
         const headers = res.headers;
         console.log("has", headers.has("Content-Type"), headers.has("missing"));
         console.log("cookies", headers.get("set-cookie"), JSON.stringify(headers.getSetCookie()));
-        console.log("keys", headers.keys().join(","));
+        console.log("keys", [...headers.keys()].join(","));
         const collected: string[] = [];
         headers.forEach((value: string, name: string) => collected.push(name + "=" + value));
         console.log("forEach", collected.join(";"));

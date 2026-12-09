@@ -143,14 +143,14 @@ static xt_value xt_headers_method_keys(xt_value thisValue, xt_value env, int32_t
   (void)env;
   (void)argc;
   (void)argv;
-  return xt_object_keys(xt_headers_map(thisValue));
+  return xt_array_iterator_kind(xt_object_keys(xt_headers_map(thisValue)), 0);
 }
 
 static xt_value xt_headers_method_values(xt_value thisValue, xt_value env, int32_t argc, xt_value *argv) {
   (void)env;
   (void)argc;
   (void)argv;
-  return xt_object_values(xt_headers_map(thisValue));
+  return xt_array_iterator_kind(xt_object_values(xt_headers_map(thisValue)), 0);
 }
 
 static xt_value xt_headers_method_entries(xt_value thisValue, xt_value env, int32_t argc, xt_value *argv) {
@@ -167,7 +167,7 @@ static xt_value xt_headers_method_entries(xt_value thisValue, xt_value env, int3
     pair[1] = xt_object_get(xt_headers_map(thisValue), key);
     xt_array_push(entries, xt_array_new(2, pair));
   }
-  return entries;
+  return xt_array_iterator_kind(entries, 0);
 }
 
 static xt_value xt_headers_method_get_set_cookie(xt_value thisValue, xt_value env, int32_t argc, xt_value *argv) {
@@ -178,51 +178,16 @@ static xt_value xt_headers_method_get_set_cookie(xt_value thisValue, xt_value en
   return XT_IS_ARRAY(cookies) ? cookies : xt_array_new(0, NULL);
 }
 
-/* One step of Headers' `[Symbol.iterator]` walk. The iterator is a real
- * `next()` object rather than the `entries()` array, because the spread and
- * `for...of` lowering call `next` on whatever the method returns. */
-static xt_value xt_headers_iterator_next(xt_value self, xt_value env, int32_t argc, xt_value *argv) {
-  (void)self;
-  (void)argc;
-  (void)argv;
-  xt_array *entries = xt_as_array(xt_closure_env(env, 0));
-  xt_value indexBox = xt_closure_env(env, 1);
-  int32_t index = (int32_t)xt_to_number(xt_get(indexBox, xt_number(0)));
-  xt_value result = xt_object_new();
-  if (entries == NULL || index < 0 || (uint32_t)index >= entries->length) {
-    xt_object_set(result, xt_string_from_cstr("value"), XT_UNDEFINED);
-    xt_object_set(result, xt_string_from_cstr("done"), XT_TRUE);
-    return result;
-  }
-  xt_object_set(result, xt_string_from_cstr("value"), entries->items[index]);
-  xt_object_set(result, xt_string_from_cstr("done"), XT_FALSE);
-  xt_set(indexBox, xt_number(0), xt_number(index + 1));
-  return result;
-}
-
-static xt_value xt_headers_iterator_self(xt_value self, xt_value env, int32_t argc, xt_value *argv) {
-  (void)env;
-  (void)argc;
-  (void)argv;
-  return self;
-}
-
 /* `Headers` is iterable: `[...headers]`, `for (const [name, value] of headers)`
  * and `Object.fromEntries(headers)` all rely on it (the Fetch spec aliases
  * `Symbol.iterator` to `entries`). SDKs spread request headers into log
- * records, so a missing iterator throws "value is not iterable". */
+ * records, so a missing iterator throws "value is not iterable". Both entry
+ * points return the same kind of iterator object. */
 static xt_value xt_headers_iterator(xt_value thisValue, xt_value env, int32_t argc, xt_value *argv) {
   (void)env;
   (void)argc;
   (void)argv;
-  xt_value captured[2] = {xt_headers_method_entries(thisValue, XT_UNDEFINED, 0, NULL), xt_array_new(0, NULL)};
-  xt_array_push(captured[1], xt_number(0));
-  xt_value iterator = xt_object_new();
-  xt_object_set(iterator, xt_string_from_cstr("next"),
-                xt_closure_new((void *)xt_headers_iterator_next, 2, captured));
-  xt_object_set(iterator, xt_symbol_well_known("iterator"),
-                xt_closure_new((void *)xt_headers_iterator_self, 0, NULL));
-  return iterator;
+  return xt_headers_method_entries(thisValue, XT_UNDEFINED, 0, NULL);
 }
 
 static xt_value xt_headers_method_to_string(xt_value thisValue, xt_value env, int32_t argc, xt_value *argv) {

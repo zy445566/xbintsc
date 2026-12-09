@@ -10,7 +10,7 @@ Location: `runtime/xt_typed_array.c`, `runtime/xt_array_buffer.c`.
 - Construction: `new X(n)` / `new X(iterable)` / `new X(buffer[, offset[, length]])` / `X.from` / `X.of`.
 - Properties: `length` / `byteLength` / `byteOffset` / `.buffer` / `BYTES_PER_ELEMENT`.
 - Element reads/writes apply the per-type coercion (`ToIntN` / `ToUintN`, `Uint8ClampedArray` rounding, `Float32` single-precision rounding).
-- Prototype methods: `fill` / `set` / `slice` / `subarray` / `join` / `toString` / `indexOf` / `lastIndexOf` / `includes` / `forEach` / `map` / `filter` / `every` / `some` / `find` / `findIndex` / `reduce` / `reverse` / `sort` / `copyWithin` / `at` / `keys` / `values` / `entries`. Iterator methods still return arrays, not iterator objects.
+- Prototype methods: `fill` / `set` / `slice` / `subarray` / `join` / `toString` / `indexOf` / `lastIndexOf` / `includes` / `forEach` / `map` / `filter` / `every` / `some` / `find` / `findIndex` / `reduce` / `reverse` / `sort` / `copyWithin` / `at` / `keys` / `values` / `entries`. `keys` / `values` / `entries` return iterator objects with `next()` (themselves iterable), not arrays.
 - Typed arrays are views over an `ArrayBuffer`; `subarray` shares the buffer and `slice` copies.
 - Element access is direct memory access, not a property lookup: an `ArrayBuffer`
   owns one `uint8_t` block (allocation kind `XT_OBJECT_KIND_ARRAY_BUFFER`), and a

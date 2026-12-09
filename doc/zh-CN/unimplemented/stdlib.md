@@ -51,7 +51,7 @@
 | 功能 | 现状 |
 | --- | --- |
 | `subarray` | ✓ 返回共享同一缓冲区的视图；`slice` 复制 |
-| `keys` / `values` / `entries` | ~ 返回数组，而非迭代器对象 |
+| `keys` / `values` / `entries` | ✓ 返回带 `next()` 且自身可迭代的迭代器对象，按插入序 |
 | `ArrayBuffer` / `DataView` / `.buffer` / `.byteOffset` 语义 | ✓ `ArrayBuffer`（`slice`、`isView`）、`DataView`（默认大端，可选 `littleEndian`）、类型化数组由缓冲区支撑并暴露 `.buffer` / `.byteOffset`；`new X(buffer, offset, length)` 创建视图 |
 | `BigInt64Array` / `BigUint64Array` | ✗ 未实现 |
 | `instanceof` 内建构造器 | ✓ `instanceof Array` / `Object` / `Map` / `Set` / `Date` / `RegExp` / `Promise` / `Error` 家族 / 类型化数组都能按名字识别，**也能通过一等公民构造器值判断**（`const A = Array; x instanceof A`）；构造器可保存、传参、取别名、调用与 `new` |

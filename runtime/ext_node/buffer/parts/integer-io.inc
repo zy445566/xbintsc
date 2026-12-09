@@ -105,7 +105,7 @@ static xt_value xt_buffer_method_keys(xt_value thisValue, xt_value env, int32_t 
   xt_value result = xt_array_new(0, NULL);
   uint32_t length = xt_buffer_length(thisValue);
   for (uint32_t i = 0; i < length; i++) xt_array_push(result, xt_number((double)i));
-  return result;
+  return xt_array_iterator_kind(result, 0);
 }
 
 static xt_value xt_buffer_method_values(xt_value thisValue, xt_value env, int32_t argc, xt_value *argv) {
@@ -115,5 +115,5 @@ static xt_value xt_buffer_method_values(xt_value thisValue, xt_value env, int32_
   xt_value result = xt_array_new(0, NULL);
   uint32_t length = xt_buffer_length(thisValue);
   for (uint32_t i = 0; i < length; i++) xt_array_push(result, xt_number((double)xt_buffer_byte(thisValue, i)));
-  return result;
+  return xt_array_iterator_kind(result, 0);
 }

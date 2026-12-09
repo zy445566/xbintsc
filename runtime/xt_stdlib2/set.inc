@@ -135,6 +135,43 @@ xt_value xt_set_ctor(int32_t argc, xt_value *argv) {
   return XT_FROM_PTR(XT_TAG_OBJECT, set);
 }
 
+/* `set.values()` (and its alias `keys()`) and `set.entries()` return live
+ * iterators over the set's current contents, like `Map` and like JavaScript.
+ * Kind 0 yields the value, 1 an `[value, value]` pair. */
+static xt_value xt_set_iterator_next(xt_value thisValue, xt_value env, int32_t argc,
+                                     xt_value *argv) {
+  (void)thisValue;
+  (void)argc;
+  (void)argv;
+  xt_value target = xt_closure_env(env, 0);
+  xt_value indexBox = xt_closure_env(env, 1);
+  int32_t kind = xt_to_int32(xt_closure_env(env, 2));
+  int32_t index = xt_to_int32(xt_get(indexBox, xt_number(0)));
+  xt_set_object *set = (xt_set_object *)XT_GET_PTR(target);
+  xt_value result = xt_object_new();
+  if (index < 0 || (uint32_t)index >= set->count) {
+    xt_object_set(result, xt_string_from_cstr("value"), XT_UNDEFINED);
+    xt_object_set(result, xt_string_from_cstr("done"), XT_TRUE);
+    return result;
+  }
+  xt_value value = set->values[index];
+  if (kind == 1) {
+    xt_value pair[2] = {value, value};
+    value = xt_array_new(2, pair);
+  }
+  xt_object_set(result, xt_string_from_cstr("value"), value);
+  xt_object_set(result, xt_string_from_cstr("done"), XT_FALSE);
+  xt_set(indexBox, xt_number(0), xt_number(index + 1));
+  return result;
+}
+
+static xt_value xt_set_iterator(xt_value target, int32_t kind) {
+  xt_value indexBox = xt_array_new(0, NULL);
+  xt_array_push(indexBox, xt_number(0));
+  xt_value captured[3] = {target, indexBox, xt_number((double)kind)};
+  return xt_iterator_build((void *)xt_set_iterator_next, captured, 3);
+}
+
 static xt_value xt_set_method(xt_value target, const char *method, int32_t argc, xt_value *argv, int *handled) {
   *handled = 1;
   xt_set_object *set = (xt_set_object *)XT_GET_PTR(target);
@@ -147,21 +184,8 @@ static xt_value xt_set_method(xt_value target, const char *method, int32_t argc,
     for (uint32_t i = 0; i < set->count; i++) { xt_value args[3] = {set->values[i], set->values[i], target}; xt_closure_call(fn, 3, args); }
     return XT_UNDEFINED;
   }
-  if (strcmp(method, "values") == 0 || strcmp(method, "keys") == 0) {
-    xt_value out = xt_array_new(0, NULL);
-    for (uint32_t i = 0; i < set->count; i++) xt_array_push(out, set->values[i]);
-    return out;
-  }
-  if (strcmp(method, "entries") == 0) {
-    xt_value out = xt_array_new(0, NULL);
-    for (uint32_t i = 0; i < set->count; i++) {
-      xt_value pair = xt_array_new(0, NULL);
-      xt_array_push(pair, set->values[i]);
-      xt_array_push(pair, set->values[i]);
-      xt_array_push(out, pair);
-    }
-    return out;
-  }
+  if (strcmp(method, "values") == 0 || strcmp(method, "keys") == 0) return xt_set_iterator(target, 0);
+  if (strcmp(method, "entries") == 0) return xt_set_iterator(target, 1);
   *handled = 0;
   return XT_UNDEFINED;
 }

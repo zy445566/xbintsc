@@ -94,4 +94,13 @@ xt_value xt_iter_has(xt_value value, xt_value index);
  * protocols, or a wrapper around `value[Symbol.iterator]()` otherwise. */
 xt_value xt_iter_open(xt_value value);
 
+/* Built-in iterator objects. `keys` / `values` / `entries` return an iterator
+ * object with `next()` (itself iterable), never an array: libraries call
+ * `map.keys().next()`, which an array does not support. `nextFn` is the
+ * closure body, `captured` its environment. */
+xt_value xt_iterator_build(void *nextFn, xt_value *captured, int32_t count);
+/* Iterator over an array: `kind` 0 yields elements, 1 indices, 2 `[index,
+ * element]` pairs. */
+xt_value xt_array_iterator_kind(xt_value array, int32_t kind);
+
 #endif /* XT_RT_INTERNAL_COLLECTIONS_H */

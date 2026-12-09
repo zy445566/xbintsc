@@ -318,7 +318,7 @@ static xt_value xt_url_method_keys(xt_value thisValue, xt_value env, int32_t arg
     xt_array *pair = xt_as_array(entries->items[i]);
     if (pair && pair->length >= 1) xt_array_push(result, pair->items[0]);
   }
-  return result;
+  return xt_array_iterator_kind(result, 0);
 }
 
 static xt_value xt_url_method_values(xt_value thisValue, xt_value env, int32_t argc, xt_value *argv) {
@@ -331,7 +331,7 @@ static xt_value xt_url_method_values(xt_value thisValue, xt_value env, int32_t a
     xt_array *pair = xt_as_array(entries->items[i]);
     if (pair && pair->length >= 2) xt_array_push(result, pair->items[1]);
   }
-  return result;
+  return xt_array_iterator_kind(result, 0);
 }
 
 static xt_value xt_url_method_entries(xt_value thisValue, xt_value env, int32_t argc, xt_value *argv) {
@@ -341,7 +341,7 @@ static xt_value xt_url_method_entries(xt_value thisValue, xt_value env, int32_t 
   xt_value result = xt_array_new(0, NULL);
   xt_array *entries = xt_as_array(xt_url_entries(thisValue));
   for (uint32_t i = 0; i < entries->length; i++) xt_array_push(result, entries->items[i]);
-  return result;
+  return xt_array_iterator_kind(result, 0);
 }
 
 static xt_value xt_url_iterator_self(xt_value self, xt_value env, int32_t argc, xt_value *argv) {

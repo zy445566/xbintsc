@@ -2,7 +2,7 @@
 
 > 属于[已实现语法与功能](../implemented.md) · [English](../../implemented/collections.md)
 
-实现位置：`runtime/xt_stdlib2/container.inc`（Map / Set）与
+实现位置：`runtime/xt_stdlib2/map.inc` 与 `runtime/xt_stdlib2/set.inc`（Map / Set）与
 `runtime/xt_weak.c`（WeakMap / WeakSet / WeakRef）。
 
 ## Map 与 Set
@@ -10,7 +10,8 @@
 - `new Map()` / `new Map(iterable)`、`new Set()` / `new Set(iterable)`。
 - `Map`：`size`、`get` / `set` / `has` / `delete` / `clear` / `forEach` / `keys` / `values` / `entries`。
 - `Set`：`size`、`add` / `has` / `delete` / `clear` / `forEach` / `values` / `keys` / `entries`。
-- `for...of` 与展开通过 `[Symbol.iterator]` 迭代；`Map` 产出 `[key, value]` 对，`keys` / `values` / `entries` 按插入序返回数组。
+- `for...of` 与展开通过 `[Symbol.iterator]` 迭代；`Map` 产出 `[key, value]` 对。
+- `keys` / `values` / `entries` 按插入序返回**迭代器对象**（JavaScript 语义）：对象带 `next()`，自身也可迭代，因此 `map.keys().next().value` 无需物化全部键即可取到最早的键，而 `[...map.keys()]` 与 `Array.from(map.values())` 仍得到同样的序列。迭代器是实时的：创建迭代器之后新增的条目仍会被访问。
 - `Object.keys` / `values` / `entries` 不会看到集合内部结构。
 - `structuredClone` 支持 `Map` 与 `Set`，保留循环引用与共享引用。
 

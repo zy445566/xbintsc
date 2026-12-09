@@ -22,6 +22,7 @@ Set) and `runtime/xt_weak.c` (WeakMap / WeakSet / WeakRef).
 ## WeakMap, WeakSet and WeakRef
 
 - `WeakMap`: `get` / `set` / `has` / `delete`; `WeakSet`: `add` / `has` / `delete`; `WeakRef`: `deref()`.
+- `new WeakMap(iterable)` / `new WeakSet(iterable)` consume any iterable — an array, a `Map`, a generator, … — not only an array.
 - Keys (and `WeakRef` targets) do not keep their referents alive: `WeakMap` / `WeakSet` keys are **ephemerons** (a value is retained only while its key is reachable) and a `WeakRef` target is cleared when it becomes unreachable.
 - The stack scan is conservative, so a stale stack word can delay clearing a weak target. The full GC description is in [Runtime deviations](../unimplemented/deviations.md) and [Unimplemented: toolchain](../unimplemented/toolchain.md).
 

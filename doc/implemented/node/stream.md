@@ -15,6 +15,7 @@ are EventEmitters with a **synchronous event model**: `on('data')` flushes the
 | `push(chunk)` / `read([n])` | Readable side |
 | `write(chunk)` / `end([chunk])` | Writable side |
 | `pipe(destination)` | forward data |
+| `Readable.from(source)` | array, string (one chunk) or any synchronous iterable; each element becomes a chunk |
 | `on('data' / 'end' / 'finish')` | events |
 | `pause()` / `resume()` / `setEncoding(enc)` / `destroy()` | flow control |
 | `isReadable(stream)` | whether it is not a pure writable |

@@ -18,6 +18,7 @@
 ## WeakMap、WeakSet 与 WeakRef
 
 - `WeakMap`：`get` / `set` / `has` / `delete`；`WeakSet`：`add` / `has` / `delete`；`WeakRef`：`deref()`。
+- `new WeakMap(iterable)` / `new WeakSet(iterable)` 接受任意可迭代对象——数组、`Map`、生成器等——而不只是数组。
 - 键（以及 `WeakRef` 目标）不会让被引用对象存活：`WeakMap` / `WeakSet` 的键是 **ephemeron**（只有键可达时才保留值），`WeakRef` 目标不可达时会被清空。
 - 栈扫描是保守的，残留的栈字可能延迟弱目标清空。完整 GC 描述见[运行时偏差](../unimplemented/deviations.md)与[未实现：工具链](../unimplemented/toolchain.md)。
 

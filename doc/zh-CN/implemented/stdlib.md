@@ -100,7 +100,7 @@
 
 ## URLSearchParams
 
-- `URLSearchParams` 实现在 `runtime/xt_url.c`。它是可迭代的（`[Symbol.iterator]`，因此 `[...params]`、`for (const [k, v] of params)` 与 `Object.fromEntries(params)` 都可用）；`Object.fromEntries` 接受任意可迭代对象——键值对数组、`Map`、`URLSearchParams` 或生成器——而不再只接受数组。
+- `URLSearchParams` 实现在 `runtime/xt_url.c`。其构造函数接受查询字符串、普通记录对象、`URLSearchParams`，或任意由 `[name, value]` 键值对组成的可迭代对象（数组、`Map`、生成器等）。它本身也是可迭代的（`[Symbol.iterator]`，因此 `[...params]`、`for (const [k, v] of params)` 与 `Object.fromEntries(params)` 都可用）。
 
 ## 错误
 

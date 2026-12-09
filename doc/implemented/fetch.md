@@ -36,7 +36,9 @@ Location: `runtime/xt_fetch.c`, `runtime/xt_fetch/async.inc`, `runtime/xt_async_
   `delete` / `keys` / `values` / `entries` / `forEach` / `getSetCookie`, and is
   iterable: `Symbol.iterator` aliases `entries`, so `[...headers]`,
   `for (const [name, value] of headers)` and `Object.fromEntries(headers)` work
-  (SDKs spread request headers into log records).
+  (SDKs spread request headers into log records). The constructor accepts a
+  record object or any iterable of `[name, value]` pairs (a `Map`, a generator,
+  …).
 - Invalid URLs and network failures reject with a `TypeError`.
 
 ```ts

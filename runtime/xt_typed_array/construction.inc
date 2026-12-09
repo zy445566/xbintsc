@@ -43,6 +43,10 @@ static xt_value xt_ta_proto(int kind) {
   xt_ta_define(proto, "keys", (void *)xt_ta_method_keys);
   xt_ta_define(proto, "values", (void *)xt_ta_method_values);
   xt_ta_define(proto, "entries", (void *)xt_ta_method_entries);
+  /* `typed[Symbol.iterator]()` is `values()`; for...of reaches the internal
+   * protocol, but direct symbol access must be callable too. */
+  xt_object_set(proto, xt_symbol_well_known("iterator"),
+                xt_closure_new((void *)xt_ta_method_values, 0, NULL));
   xt_value constructor = xt_builtin_constructor(xt_string_from_cstr(xt_ta_names[kind]));
   if (constructor != XT_UNDEFINED) {
     xt_object_set(proto, xt_string_from_cstr("constructor"), constructor);
@@ -113,10 +117,35 @@ static xt_value xt_ta_from_value(int kind, xt_value value, xt_value mapFn, xt_va
     xt_value item = sourceString ? xt_string_code_point_value(sourceString, (int32_t)i)
                                  : xt_get(value, xt_number((double)i));
     if (haveMap) {
-      xt_value args[3] = {item, xt_number((double)i), array};
-      item = xt_call_with_this(mapFn, thisArg, 3, args);
+      xt_value args[2] = {item, xt_number((double)i)};
+      item = xt_call_with_this(mapFn, thisArg, 2, args);
     }
     xt_ta_store(array, kind, i, xt_to_number(item));
+  }
+  return array;
+}
+
+/* Copy an arbitrary iterable (Map, Set, generator, typed array, custom
+ * `[Symbol.iterator]`) element-wise. `X.from` maps during construction; like
+ * the specification's `TypedArray.from`, `mapFn` receives `(value, index)`
+ * only. */
+static xt_value xt_ta_from_iterable(int kind, xt_value source, xt_value mapFn, xt_value thisArg,
+                                    int haveMap) {
+  xt_value raw = xt_array_new(0, NULL);
+  xt_value iterator = xt_iter_open(source);
+  for (int32_t index = 0;; index++) {
+    if (!xt_truthy(xt_iter_has(iterator, xt_number((double)index)))) break;
+    xt_value item = xt_iter_value(iterator, xt_number((double)index));
+    if (haveMap) {
+      xt_value args[2] = {item, xt_number((double)index)};
+      item = xt_call_with_this(mapFn, thisArg, 2, args);
+    }
+    xt_array_push(raw, item);
+  }
+  xt_array *list = xt_as_array(raw);
+  xt_value array = xt_ta_new(kind, list->length);
+  for (uint32_t i = 0; i < list->length; i++) {
+    xt_ta_store(array, kind, i, xt_to_number(list->items[i]));
   }
   return array;
 }
@@ -146,9 +175,16 @@ static xt_value xt_ta_ctor_impl(int kind, int32_t argc, xt_value *argv) {
     }
     return xt_ta_view(kind, argument, offset, length);
   }
-  /* Objects (arrays / typed arrays / array-likes / iterables) are copied
-   * element-wise; every other argument is a length via `ToIndex`. */
-  if (XT_IS_ARRAY(argument) || XT_IS_OBJECT(argument)) {
+  /* A typed array / array copies element-wise; an object is either iterable or
+   * array-like (the iteration protocol wins when both are present, as the
+   * specification requires); every other argument is a length via `ToIndex`. */
+  if (XT_IS_ARRAY(argument) || xt_typed_array_kind_of(argument) >= 0) {
+    return xt_ta_from_value(kind, argument, XT_UNDEFINED, XT_UNDEFINED, 0);
+  }
+  if (XT_IS_OBJECT(argument)) {
+    if (xt_value_is_iterable(argument)) {
+      return xt_ta_from_iterable(kind, argument, XT_UNDEFINED, XT_UNDEFINED, 0);
+    }
     return xt_ta_from_value(kind, argument, XT_UNDEFINED, XT_UNDEFINED, 0);
   }
   double size = xt_to_number(argument);
@@ -159,8 +195,17 @@ static xt_value xt_ta_static_impl(int kind, xt_value name, int32_t argc, xt_valu
   const char *method = xt_string_data(name);
   if (!method) return XT_UNDEFINED;
   if (strcmp(method, "from") == 0) {
-    int haveMap = argc > 1 && XT_IS_FUNCTION(argv[1]);
-    return xt_ta_from_value(kind, xt_arg_at(argc, argv, 0), xt_arg_at(argc, argv, 1), xt_arg_at(argc, argv, 2), haveMap);
+    xt_value source = xt_arg_at(argc, argv, 0);
+    xt_value mapFn = xt_arg_at(argc, argv, 1);
+    xt_value thisArg = xt_arg_at(argc, argv, 2);
+    int haveMap = argc > 1 && XT_IS_FUNCTION(mapFn);
+    /* Arrays, strings and typed arrays already have exact element paths; any
+     * other iterable must be walked, not read through a missing `length`. */
+    if (!XT_IS_ARRAY(source) && !XT_IS_STRING(source) && xt_typed_array_kind_of(source) < 0 &&
+        xt_value_is_iterable(source)) {
+      return xt_ta_from_iterable(kind, source, mapFn, thisArg, haveMap);
+    }
+    return xt_ta_from_value(kind, source, mapFn, thisArg, haveMap);
   }
   if (strcmp(method, "of") == 0) {
     xt_value array = xt_ta_new(kind, (uint32_t)argc);

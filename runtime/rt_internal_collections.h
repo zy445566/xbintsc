@@ -93,6 +93,26 @@ xt_value xt_iter_has(xt_value value, xt_value index);
 /* Resolve the iteration protocol once: returns `value` for the built-in index
  * protocols, or a wrapper around `value[Symbol.iterator]()` otherwise. */
 xt_value xt_iter_open(xt_value value);
+/* True when `xt_iter_open` can consume `value` without throwing: arrays,
+ * strings, Maps, Sets, typed arrays, generators and any object exposing a
+ * callable `[Symbol.iterator]`. Constructors that JavaScript defines over an
+ * iterable argument use this to route to the iteration protocol instead of
+ * silently returning an empty collection. */
+int xt_value_is_iterable(xt_value value);
+
+/* Array destructuring consumes the iteration protocol, like `for...of`: the
+ * pattern may target an array, a string, a Map, a Set, a generator or any
+ * custom iterable. `xt_destructure_step` returns the element at `index` (or
+ * `undefined` when exhausted), advancing a generator / custom iterator;
+ * `xt_destructure_rest` collects the remaining elements into a new array. */
+xt_value xt_destructure_step(xt_value iterator, xt_value index);
+xt_value xt_destructure_rest(xt_value iterator, xt_value startIndex);
+
+/* Stable `[Symbol.iterator]` method values for `Map.prototype` / `Set.prototype`
+ * / `String.prototype` (installed by the constructor table). */
+xt_value xt_map_iterator_method_value(void);
+xt_value xt_set_iterator_method_value(void);
+xt_value xt_string_iterator_method_value(void);
 
 /* Built-in iterator objects. `keys` / `values` / `entries` return an iterator
  * object with `next()` (itself iterable), never an array: libraries call

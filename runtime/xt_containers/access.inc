@@ -55,6 +55,46 @@ static void xt_throw_read_of_nullish(xt_value target, xt_value key) {
 
 #include "iterators.inc"
 
+/* `map[Symbol.iterator]` / `set[Symbol.iterator]`: the well-known symbol must
+ * yield a callable iterator method (the same work `entries` / `values` do).
+ * `for...of` and spread go through the internal `xt_iter_open` protocol, so a
+ * program that calls the symbol directly — or hands the method to a helper —
+ * used to read `undefined` and fail with "not a function". */
+static xt_value xt_map_iterator_method_invoke(xt_value thisValue, xt_value env, int32_t argc,
+                                              xt_value *argv) {
+  (void)env;
+  (void)argc;
+  (void)argv;
+  return xt_call_method(thisValue, xt_string_from_cstr("entries"), 0, NULL);
+}
+
+static xt_value xt_set_iterator_method_invoke(xt_value thisValue, xt_value env, int32_t argc,
+                                              xt_value *argv) {
+  (void)env;
+  (void)argc;
+  (void)argv;
+  return xt_call_method(thisValue, xt_string_from_cstr("values"), 0, NULL);
+}
+
+static xt_value xt_map_iterator_method_cached = XT_UNDEFINED;
+static xt_value xt_set_iterator_method_cached = XT_UNDEFINED;
+
+xt_value xt_map_iterator_method_value(void) {
+  if (!XT_IS_FUNCTION(xt_map_iterator_method_cached)) {
+    xt_map_iterator_method_cached = xt_closure_new((void *)xt_map_iterator_method_invoke, 0, NULL);
+    xt_gc_add_root(&xt_map_iterator_method_cached);
+  }
+  return xt_map_iterator_method_cached;
+}
+
+xt_value xt_set_iterator_method_value(void) {
+  if (!XT_IS_FUNCTION(xt_set_iterator_method_cached)) {
+    xt_set_iterator_method_cached = xt_closure_new((void *)xt_set_iterator_method_invoke, 0, NULL);
+    xt_gc_add_root(&xt_set_iterator_method_cached);
+  }
+  return xt_set_iterator_method_cached;
+}
+
 xt_value xt_get(xt_value target, xt_value key) {  if (target == XT_UNDEFINED || target == XT_NULL) xt_throw_read_of_nullish(target, key);
   if (XT_IS_ARRAY(target)) {
     /* `arr.length` must read the array's length, never an element. */
@@ -179,6 +219,13 @@ xt_value xt_get(xt_value target, xt_value key) {  if (target == XT_UNDEFINED || 
           return xt_number((double)size);
         }
       }
+      if (xt_is_symbol(key) && key == xt_symbol_well_known("iterator")) {
+        /* An own symbol property (`map[Symbol.iterator] = fn`) wins. */
+        xt_value own = xt_object_get(target, key);
+        if (own != XT_UNDEFINED) return own;
+        return obj->header.kind == XT_OBJECT_KIND_MAP ? xt_map_iterator_method_value()
+                                                      : xt_set_iterator_method_value();
+      }
     }
     if (obj->header.kind == XT_OBJECT_KIND_REGEXP) {
       xt_value regexpValue = xt_regexp_get_property(target, key);
@@ -247,6 +294,7 @@ xt_value xt_get(xt_value target, xt_value key) {  if (target == XT_UNDEFINED || 
       if (xt_key_is_array_index(k, &index) && index < units) return xt_string_unit_value(s, (int32_t)index);
       return xt_method_value(target, key);
     }
+    if (xt_is_symbol(key) && key == xt_symbol_well_known("iterator")) return xt_string_iterator_method_value();
     if (XT_IS_NUMBER(key)) {
       int32_t index = xt_to_int32(key);
       if (index >= 0 && (uint32_t)index < units) return xt_string_unit_value(s, index);
@@ -514,6 +562,18 @@ static int xt_in_function_key(xt_value value, xt_value key) {
   return 0;
 }
 
+/* `Symbol.iterator in value`: the method is part of an iterable built-in's
+ * contract even when it lives in C rather than the property bag, so `in` must
+ * answer true for arrays, Map, Set, generators and typed arrays. */
+static int xt_in_iterable_key(xt_value value, xt_value key) {
+  if (!xt_is_symbol(key) || key != xt_symbol_well_known("iterator")) return 0;
+  if (XT_IS_ARRAY(value) || xt_is_map(value) || xt_is_set(value) || xt_is_generator(value) ||
+      xt_typed_array_kind_of(value) >= 0)
+    return 1;
+  if (XT_IS_OBJECT(value)) return xt_value_is_iterable(value);
+  return 0;
+}
+
 /* `key in value`, including the prototype chain and the built-in methods that
  * live in the runtime's method tables rather than in a property bag. Without
  * this the operator only answered for own properties, so `"map" in []` and
@@ -521,6 +581,7 @@ static int xt_in_function_key(xt_value value, xt_value key) {
 xt_value xt_in(xt_value key, xt_value value) {
   if (xt_truthy(xt_object_has_own(value, key))) return XT_TRUE;
   if (xt_in_function_key(value, key)) return XT_TRUE;
+  if (xt_in_iterable_key(value, key)) return XT_TRUE;
   if (xt_method_value(value, key) != XT_UNDEFINED) return XT_TRUE;
   xt_value proto = xt_object_get_prototype(value);
   while (proto != XT_UNDEFINED && proto != XT_NULL) {

@@ -156,6 +156,23 @@ static void xt_url_ctor_from_value(xt_value params, xt_value source) {
       xt_url_set_size(params);
       return;
     }
+    /* A Map, a generator or any other iterable of pairs is a valid
+     * URLSearchParams init. Without this branch the object fell through to the
+     * record path, silently producing empty params. */
+    if (xt_value_is_iterable(source)) {
+      xt_value entries = xt_url_entries(params);
+      xt_value iterator = xt_iter_open(source);
+      for (int32_t i = 0;; i++) {
+        if (!xt_truthy(xt_iter_has(iterator, xt_number((double)i)))) break;
+        xt_array *pair = xt_as_array(xt_iter_value(iterator, xt_number((double)i)));
+        if (pair && pair->length >= 1) {
+          xt_value value = pair->length >= 2 ? pair->items[1] : xt_string_from_cstr("");
+          xt_url_append_pair(entries, xt_to_string(pair->items[0]), xt_to_string(value));
+        }
+      }
+      xt_url_set_size(params);
+      return;
+    }
     xt_value keys = xt_object_keys(source);
     xt_array *list = xt_as_array(keys);
     if (!list) return;

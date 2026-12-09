@@ -267,6 +267,21 @@ static xt_value xt_headers_from_source(xt_value source) {
     return headers;
   }
 
+  /* A Map, a generator or any other iterable of `[name, value]` pairs is a
+   * valid Headers init, not just an array. */
+  if (xt_value_is_iterable(source)) {
+    xt_value iterator = xt_iter_open(source);
+    for (int32_t i = 0;; i++) {
+      if (!xt_truthy(xt_iter_has(iterator, xt_number((double)i)))) break;
+      xt_array *pair = xt_as_array(xt_iter_value(iterator, xt_number((double)i)));
+      if (!pair || pair->length < 2) continue;
+      const char *name = xt_string_data(xt_to_string(pair->items[0]));
+      const char *text = xt_string_data(xt_to_string(pair->items[1]));
+      if (name && text) xt_headers_append_raw(headers, name, text);
+    }
+    return headers;
+  }
+
   xt_value keys = xt_object_keys(source);
   int32_t count = (int32_t)xt_to_number(xt_array_length(keys));
   for (int32_t i = 0; i < count; i++) {

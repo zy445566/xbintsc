@@ -330,6 +330,19 @@ static xt_value xt_ctor_prototype(int index, xt_value nameValue) {
         /* `Map.prototype.get`, `String.prototype.slice`, ... are ordinary
          * values; libraries bind them (`Map.prototype.get.bind(map)`). */
         xt_install_proto_methods(xt_ctor_plain_protos[index], spec->name);
+        /* `X.prototype[Symbol.iterator]` is a method value too, and libraries
+         * uncurry it. Map / Set / String store it in C rather than in a
+         * property bag, so install the stable method here. */
+        if (strcmp(spec->name, "Map") == 0) {
+          xt_object_set(xt_ctor_plain_protos[index], xt_symbol_well_known("iterator"),
+                        xt_map_iterator_method_value());
+        } else if (strcmp(spec->name, "Set") == 0) {
+          xt_object_set(xt_ctor_plain_protos[index], xt_symbol_well_known("iterator"),
+                        xt_set_iterator_method_value());
+        } else if (strcmp(spec->name, "String") == 0) {
+          xt_object_set(xt_ctor_plain_protos[index], xt_symbol_well_known("iterator"),
+                        xt_string_iterator_method_value());
+        }
       }
       return xt_ctor_plain_protos[index];
   }

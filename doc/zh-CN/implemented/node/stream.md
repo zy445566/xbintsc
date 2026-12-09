@@ -11,5 +11,6 @@
 | `push(chunk)` / `read([n])` | Readable 端 |
 | `write(chunk)` / `end([chunk])` | Writable 端 |
 | `pipe(destination)` | 数据转发 |
+| `Readable.from(source)` | 数组、字符串（作为单个 chunk）或任意同步可迭代对象；每个元素成为一个 chunk |
 | `on('data' / 'end' / 'finish')` | 事件 |
 | `pause()` / `resume()` / `setEncoding(enc)` / `destroy()` | 流控制 |

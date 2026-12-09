@@ -70,19 +70,28 @@ export const variableStatementMethods: VariableStatementMethods = {
     }
     if (name.kind === SyntaxKind.ArrayBindingPattern) {
       const pattern = name as ArrayBindingPattern;
+      /* Array destructuring is defined over the iteration protocol, not index
+       * access: `const [a] = new Set([1])` and `const [k, v] = map` must work.
+       * Open the iterator once (no allocation for an array/string target) and
+       * consume one element per pattern position. */
+      const iterator = this.reg();
+      this.emit(`  ${iterator} = call i64 @xt_iter_open(i64 ${value})`);
       for (let index = 0; index < pattern.elements.length; index++) {
         const element = pattern.elements[index];
-        if (!element) continue;
+        const indexValue = numberLiteral(index);
+        if (!element) {
+          /* An elision still advances a generator / custom iterator. */
+          const ignored = this.reg();
+          this.emit(`  ${ignored} = call i64 @xt_destructure_step(i64 ${iterator}, i64 ${indexValue})`);
+          continue;
+        }
         let elementValue: string;
         if (element.dotDotDotToken) {
-          const startPtr = this.alloca();
-          this.emit(`  store i64 ${numberLiteral(index)}, i64* ${startPtr}`);
-          const sliceName = this.stringValue("slice");
           elementValue = this.reg();
-          this.emit(`  ${elementValue} = call i64 @xt_call_method(i64 ${value}, i64 ${sliceName}, i32 1, i64* ${startPtr})`);
+          this.emit(`  ${elementValue} = call i64 @xt_destructure_rest(i64 ${iterator}, i64 ${indexValue})`);
         } else {
           elementValue = this.reg();
-          this.emit(`  ${elementValue} = call i64 @xt_get(i64 ${value}, i64 ${numberLiteral(index)})`);
+          this.emit(`  ${elementValue} = call i64 @xt_destructure_step(i64 ${iterator}, i64 ${indexValue})`);
         }
         if (element.initializer) elementValue = this.emitBindingDefault(elementValue, element.initializer);
         this.emitBindingPattern(element.name, elementValue);

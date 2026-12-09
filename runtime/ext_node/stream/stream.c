@@ -363,6 +363,18 @@ xt_value xt_stream_static(xt_value name, int32_t argc, xt_value *argv) {
     if (XT_IS_ARRAY(source)) {
       int32_t count = (int32_t)xt_to_number(xt_array_length(source));
       for (int32_t i = 0; i < count; i++) xt_stream_deliver(stream, xt_array_get(source, xt_number((double)i)));
+    } else if (XT_IS_STRING(source)) {
+      /* Node emits a string as a single chunk, not one chunk per character. */
+      xt_stream_deliver(stream, source);
+    } else if (xt_value_is_iterable(source)) {
+      /* Any other synchronous iterable (Set, Map, generator, custom iterator)
+       * is a valid source; reading it only through the array path silently
+       * produced an empty stream. */
+      xt_value iterator = xt_iter_open(source);
+      for (int32_t i = 0;; i++) {
+        if (!xt_truthy(xt_iter_has(iterator, xt_number((double)i)))) break;
+        xt_stream_deliver(stream, xt_iter_value(iterator, xt_number((double)i)));
+      }
     }
     xt_node_set(stream, "__ended", xt_bool(1));
     xt_node_emit0(stream, "end");

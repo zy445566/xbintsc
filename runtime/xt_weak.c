@@ -85,6 +85,31 @@ static int xt_weak_map_delete(xt_weak_map *map, xt_value key) {
   return 1;
 }
 
+static void xt_weak_map_add_entry(xt_weak_map *map, xt_value entry) {
+  xt_array *pair = xt_as_array(entry);
+  if (!pair || pair->length < 2) {
+    xt_throw(xt_error_from_message("TypeError: Iterator value is not an entry object"));
+    return;
+  }
+  if (!xt_is_weak_target(pair->items[0])) {
+    xt_weak_key_error();
+    return;
+  }
+  xt_weak_map_set(map, pair->items[0], pair->items[1]);
+}
+
+/* JavaScript builds a WeakMap from any iterable of `[key, value]` pairs, not
+ * only an array: `new WeakMap(otherMap)`, `new WeakMap(map.entries())` and a
+ * generator of entries must all copy their entries. */
+static void xt_weak_map_add_iterable(xt_weak_map *map, xt_value iterable) {
+  xt_value iterator = xt_iter_open(iterable);
+  int32_t index = 0;
+  while (xt_truthy(xt_iter_has(iterator, xt_number((double)index)))) {
+    xt_weak_map_add_entry(map, xt_iter_value(iterator, xt_number((double)index)));
+    index++;
+  }
+}
+
 xt_value xt_weak_map_ctor(int32_t argc, xt_value *argv) {
   xt_weak_map *map = (xt_weak_map *)xt_alloc(sizeof(xt_weak_map), XT_OBJECT_KIND_WEAK_MAP);
   map->keys = NULL;
@@ -94,18 +119,9 @@ xt_value xt_weak_map_ctor(int32_t argc, xt_value *argv) {
   xt_value iterable = xt_arg_at(argc, argv, 0);
   if (XT_IS_ARRAY(iterable)) {
     xt_array *array = (xt_array *)XT_GET_PTR(iterable);
-    for (uint32_t i = 0; i < array->length; i++) {
-      xt_array *pair = xt_as_array(array->items[i]);
-      if (!pair || pair->length < 2) {
-        xt_throw(xt_error_from_message("TypeError: Iterator value is not an entry object"));
-        return XT_UNDEFINED;
-      }
-      if (!xt_is_weak_target(pair->items[0])) {
-        xt_weak_key_error();
-        return XT_UNDEFINED;
-      }
-      xt_weak_map_set(map, pair->items[0], pair->items[1]);
-    }
+    for (uint32_t i = 0; i < array->length; i++) xt_weak_map_add_entry(map, array->items[i]);
+  } else if (!XT_IS_UNDEFINED(iterable) && !XT_IS_NULL(iterable)) {
+    xt_weak_map_add_iterable(map, iterable);
   }
   return XT_FROM_PTR(XT_TAG_OBJECT, map);
 }
@@ -140,6 +156,25 @@ static int xt_weak_set_delete(xt_weak_set *set, xt_value value) {
   return 1;
 }
 
+static void xt_weak_set_add_entry(xt_weak_set *set, xt_value value) {
+  if (!xt_is_weak_target(value)) {
+    xt_weak_key_error();
+    return;
+  }
+  xt_weak_set_add(set, value);
+}
+
+/* `new WeakSet(iterable)` accepts any iterable of objects, like `new WeakSet`
+ * does for an array. */
+static void xt_weak_set_add_iterable(xt_weak_set *set, xt_value iterable) {
+  xt_value iterator = xt_iter_open(iterable);
+  int32_t index = 0;
+  while (xt_truthy(xt_iter_has(iterator, xt_number((double)index)))) {
+    xt_weak_set_add_entry(set, xt_iter_value(iterator, xt_number((double)index)));
+    index++;
+  }
+}
+
 xt_value xt_weak_set_ctor(int32_t argc, xt_value *argv) {
   xt_weak_set *set = (xt_weak_set *)xt_alloc(sizeof(xt_weak_set), XT_OBJECT_KIND_WEAK_SET);
   set->values = NULL;
@@ -148,13 +183,9 @@ xt_value xt_weak_set_ctor(int32_t argc, xt_value *argv) {
   xt_value iterable = xt_arg_at(argc, argv, 0);
   if (XT_IS_ARRAY(iterable)) {
     xt_array *array = (xt_array *)XT_GET_PTR(iterable);
-    for (uint32_t i = 0; i < array->length; i++) {
-      if (!xt_is_weak_target(array->items[i])) {
-        xt_weak_key_error();
-        return XT_UNDEFINED;
-      }
-      xt_weak_set_add(set, array->items[i]);
-    }
+    for (uint32_t i = 0; i < array->length; i++) xt_weak_set_add_entry(set, array->items[i]);
+  } else if (!XT_IS_UNDEFINED(iterable) && !XT_IS_NULL(iterable)) {
+    xt_weak_set_add_iterable(set, iterable);
   }
   return XT_FROM_PTR(XT_TAG_OBJECT, set);
 }

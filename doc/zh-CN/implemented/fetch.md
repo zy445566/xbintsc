@@ -18,7 +18,7 @@
   `file://C:\dir\file` 都指向同一个文件。
 - 选项：`method`、`headers`（普通对象或 `Headers`）、`body` 与 `redirect`（`follow` / `manual` / `error`）。
 - 解析出的 `Response` 形状对象暴露 `ok` / `status` / `statusText` / `url` / `headers` 以及 `text()` / `json()` / `arrayBuffer()` / `bytes()` / `clone()`。响应体在 promise settle 前已完整缓冲；不支持流式响应体。
-- `Headers` 大小写不敏感，提供 `get` / `has` / `set` / `append` / `delete` / `keys` / `values` / `entries` / `forEach` / `getSetCookie`，并且可迭代：`Symbol.iterator` 等同于 `entries`，因此 `[...headers]`、`for (const [name, value] of headers)` 与 `Object.fromEntries(headers)` 都可用（SDK 会把请求头展开进日志记录）。
+- `Headers` 大小写不敏感，提供 `get` / `has` / `set` / `append` / `delete` / `keys` / `values` / `entries` / `forEach` / `getSetCookie`，并且可迭代：`Symbol.iterator` 等同于 `entries`，因此 `[...headers]`、`for (const [name, value] of headers)` 与 `Object.fromEntries(headers)` 都可用（SDK 会把请求头展开进日志记录）。构造函数接受普通记录对象，或任意由 `[name, value]` 键值对组成的可迭代对象（`Map`、生成器等）。
 - 非法 URL 与网络失败会以 `TypeError` 拒绝。
 
 ```ts

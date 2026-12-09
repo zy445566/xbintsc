@@ -179,17 +179,23 @@ export const assignmentExpressionMethods: AssignmentExpressionMethods = {
 
   /** `[a, b] = value` / `for ([a, b] of xs)`: assign each element of `value`. */
   emitArrayAssignmentTarget(pattern: ArrayLiteralExpression, value: string): void {
+    /* Like a binding pattern, an assignment target reads through the iteration
+     * protocol, so `[a, b] = new Set([1, 2])` works. */
+    const iterator = this.reg();
+    this.emit(`  ${iterator} = call i64 @xt_iter_open(i64 ${value})`);
     for (let index = 0; index < pattern.elements.length; index++) {
       const element = pattern.elements[index];
-      if (!element) continue;
-      if (element.kind === SyntaxKind.UndefinedKeyword) continue; // elision hole
+      const indexValue = numberLiteral(index);
+      if (!element || element.kind === SyntaxKind.UndefinedKeyword) {
+        /* elision hole: still consume one element */
+        const ignored = this.reg();
+        this.emit(`  ${ignored} = call i64 @xt_destructure_step(i64 ${iterator}, i64 ${indexValue})`);
+        continue;
+      }
       if (element.kind === SyntaxKind.SpreadElement) {
         const spread = element as SpreadElement;
-        const startPtr = this.alloca();
-        this.emit(`  store i64 ${numberLiteral(index)}, i64* ${startPtr}`);
-        const sliceName = this.stringValue("slice");
         const rest = this.reg();
-        this.emit(`  ${rest} = call i64 @xt_call_method(i64 ${value}, i64 ${sliceName}, i32 1, i64* ${startPtr})`);
+        this.emit(`  ${rest} = call i64 @xt_destructure_rest(i64 ${iterator}, i64 ${indexValue})`);
         this.emitAssignmentTarget(spread.expression, rest);
         continue;
       }
@@ -201,7 +207,7 @@ export const assignmentExpressionMethods: AssignmentExpressionMethods = {
         fallback = binary.right;
       }
       let elementValue = this.reg();
-      this.emit(`  ${elementValue} = call i64 @xt_get(i64 ${value}, i64 ${numberLiteral(index)})`);
+      this.emit(`  ${elementValue} = call i64 @xt_destructure_step(i64 ${iterator}, i64 ${indexValue})`);
       if (fallback) elementValue = this.emitBindingDefault(elementValue, fallback);
       this.emitAssignmentTarget(target, elementValue);
     }

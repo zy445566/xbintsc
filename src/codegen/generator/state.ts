@@ -357,6 +357,8 @@ export const RUNTIME_DECLARATIONS: readonly string[] = [
   "declare i64 @xt_iter_open(i64)",
   "declare i64 @xt_iter_has(i64, i64)",
   "declare i64 @xt_iter_value(i64, i64)",
+  "declare i64 @xt_destructure_step(i64, i64)",
+  "declare i64 @xt_destructure_rest(i64, i64)",
   "declare i64 @xt_yield(i64)",
   "declare i64 @xt_yield_star(i64)",
   "declare i32 @xt_array_size(i64)",

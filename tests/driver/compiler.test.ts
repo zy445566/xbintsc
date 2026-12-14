@@ -199,6 +199,21 @@ describe("compileEntry", () => {
     expect(ir).toContain("@xt_add");
   });
 
+  it("reports a module entry's parse error once", () => {
+    /* The entry is parsed once to decide whether it is a module and again by
+     * the bundler. The probe parse used to leave its diagnostics in the bag,
+     * so every parse error in a module entry was printed twice. */
+    const directory = temporaryDirectory();
+    writeFileSync(join(directory, "dep.ts"), "export const b = 1;\n");
+    const entry = join(directory, "main.ts");
+    writeFileSync(entry, 'import { b } from "./dep.js";\nconst = ;\nconsole.log(b);\n');
+
+    const { diagnostics } = compileEntry(entry);
+    const errors = diagnostics.filter((d) => d.category === "error");
+    expect(errors).toHaveLength(1);
+    expect(errors[0]!.code).toBe(DiagnosticCode.ExpectedIdentifier);
+  });
+
   it("does not let a dependency's function-local class hijack a type name", () => {
     /* Bundling merges every module into one source file, and minified packages
      * declare short-named classes inside functions all the time

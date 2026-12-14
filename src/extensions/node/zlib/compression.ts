@@ -16,6 +16,7 @@ const COMPRESSION_IDENTIFIERS: ReadonlySet<string> = new Set([
   "deflateRawSync",
   "deflateSync",
   "inflateSync",
+  "inflateRawSync",
   "gzipSync",
   "gunzipSync",
   "unzipSync",

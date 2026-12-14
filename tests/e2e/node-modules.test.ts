@@ -173,16 +173,26 @@ describeWithClang("node compatibility modules", () => {
     expect(stdout.trim().split("\n")).toEqual(["4097 true", "0 false"]);
   });
 
-  it("compresses with deflateRawSync via the miniz link feature", () => {
+  it("compresses and decompresses with the zlib sync API", () => {
     const source = `
-      import { deflateRawSync } from "node:zlib";
-      const input = Buffer.from("a".repeat(200));
-      const out = deflateRawSync(input);
-      console.log(Buffer.isBuffer(out), out.length < input.length);
+      import { deflateRawSync, inflateRawSync, deflateSync, inflateSync, gzipSync, gunzipSync, unzipSync } from "node:zlib";
+      const input = "a".repeat(200);
+      const raw = deflateRawSync(input);
+      const zlib = deflateSync(input);
+      const gzip = gzipSync(input);
+      console.log(Buffer.isBuffer(raw), raw.length < input.length);
+      console.log(inflateRawSync(raw).toString() === input, inflateSync(zlib).toString() === input, gunzipSync(gzip).toString() === input);
+      console.log(unzipSync(gzip).toString() === input, unzipSync(zlib).toString() === input);
+      try {
+        gunzipSync(Buffer.from("not gzip"));
+        console.log("no error");
+      } catch (error: any) {
+        console.log(error.code);
+      }
     `;
     const { status, stdout } = run(source);
     expect(status).toBe(0);
-    expect(stdout.trim()).toBe("true true");
+    expect(stdout.trim().split("\n")).toEqual(["true true", "true true true", "true true", "Z_DATA_ERROR"]);
   });
 
   it("provides dns.lookup and readline/promises.createInterface", () => {
@@ -206,12 +216,30 @@ describeWithClang("node compatibility modules", () => {
 
   it("provides stream helpers and http.IncomingMessage", () => {
     const source = `
-      import { Readable, isReadable, isErrored, isDisturbed, finished, pipeline } from "node:stream";
+      import { Readable, Writable, isReadable, isErrored, isDisturbed, pipeline as pipelineCallback } from "node:stream";
+      import { pipeline, finished } from "node:stream/promises";
       import { IncomingMessage } from "node:http";
       const readable = new Readable();
       console.log(isReadable(readable), isErrored(readable), isDisturbed(readable));
-      finished(readable, (err: unknown) => console.log("finished", err === undefined));
-      pipeline(readable, (err: unknown) => console.log("piped", err === undefined));
+      await finished(Readable.from(["x"]));
+      console.log("finished true");
+      const collected: string[] = [];
+      const sink = new Writable({
+        write(chunk: unknown, _encoding: unknown, callback: () => void) {
+          collected.push(String(chunk));
+          callback();
+        },
+      });
+      await pipeline(Readable.from(["a", "b"]), sink);
+      console.log("piped", collected.join(""));
+      const viaCallback: string[] = [];
+      const sink2 = new Writable({
+        write(chunk: unknown, _encoding: unknown, callback: () => void) {
+          viaCallback.push(String(chunk));
+          callback();
+        },
+      });
+      pipelineCallback(Readable.from(["c", "d"]), sink2, (err: unknown) => console.log("callback", err === undefined, viaCallback.join("")));
       console.log(typeof IncomingMessage);
     `;
     const { status, stdout } = run(source);
@@ -219,7 +247,8 @@ describeWithClang("node compatibility modules", () => {
     expect(stdout.trim().split("\n")).toEqual([
       "true false false",
       "finished true",
-      "piped true",
+      "piped ab",
+      "callback true cd",
       "function",
     ]);
   });

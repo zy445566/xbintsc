@@ -1,9 +1,9 @@
 /**
  * Node's `stream/promises` module.
  *
- * Provides `pipeline`, implemented synchronously in
- * `runtime/ext_node/stream/pipeline.c` and returned as an already-resolved
- * promise so `await pipeline(...)` works.
+ * `pipeline(...)` drains the source through the transforms into the destination
+ * synchronously and settles once done (`runtime/ext_node/stream/pipeline.c`).
+ * `finished(stream)` settles when the stream ends, finishes or closes.
  */
 
 import type { NodeModule } from "../module.js";
@@ -14,5 +14,9 @@ export const streamPromisesModule: NodeModule = {
   runtimeSources: () => [resolveFrom(import.meta.url, "../../../../runtime/ext_node/stream/pipeline.c")],
   builtins: () => ({
     pipeline: { symbol: "xt_node_stream_pipeline" },
+  }),
+  exports: () => ({
+    pipeline: { symbol: "xt_node_stream_pipeline" },
+    finished: { symbol: "xt_node_stream_finished" },
   }),
 };

@@ -84,7 +84,7 @@ readFile("package.json", "utf8", (error, text) => {
 
 - 读取流每次读取 `highWaterMark` 字节（默认 64 KiB）。它可用于 `for await`、异步生成器中的 `yield*`、`.on("data")`、`.pipe(destination)` 以及 `stream/promises` 的 `pipeline`。传入 `{ encoding: "utf8" }` 时产出字符串，否则产出 `Buffer`。
 - 写入流在第一次 `write()` / `end()` 时打开路径，立即写入每个分块，并触发 `open`、`error`、`finish`、`close` 事件。
-- 对象保留 `stream/promises` 的 `pipeline` 用来识别描述符的 `_path` / `_kind` 属性。
+- `stream/promises` 的 `pipeline` 通过流的 `data` / `write` 方法消费这些流；对象同时保留 `_path` / `_kind` 属性，因此普通描述符仍可按路径排空。
 
 没有背压，也没有异步 flush：慢消费者不会暂停生产者，`createReadStream({ signal })` 会忽略信号。大文件仍受 `highWaterMark` 限制，但两次分块之间会阻塞线程。
 

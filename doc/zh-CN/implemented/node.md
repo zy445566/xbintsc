@@ -27,7 +27,7 @@ TypeScript 导出与 C 实现一一对应。新增模块不需要改动核心编
 | `process` | [process](./node/process.md) | 对象：方法与属性 |
 | `buffer` | [buffer](./node/buffer.md) | `Buffer` 的字节存在 `ArrayBuffer` 里，而不是属性里 |
 | `stream` | [stream](./node/stream.md) | `Readable` / `Writable` / `Duplex` / `Transform` / `PassThrough` |
-| `stream/promises` | [stream/promises](./node/stream-promises.md) | 仅 `pipeline` |
+| `stream/promises` | [stream/promises](./node/stream-promises.md) | 同步流模型上的 `pipeline` 与 `finished` |
 | `stream/web` | [stream/web](./node/stream-web.md) | WHATWG 流，重新导出核心运行时的实现 |
 | `net` | [net](./node/net.md) | TCP 服务端与客户端 |
 | `dgram` | [dgram](./node/dgram.md) | UDP 套接字 |
@@ -43,7 +43,7 @@ TypeScript 导出与 C 实现一一对应。新增模块不需要改动核心编
 | `test` | [test](./node/test.md) | 最小 TAP 运行器 |
 | `crypto` | [crypto](./node/crypto.md) | `createHash`（SHA-1 / SHA-256） |
 | `url` | [url](./node/url.md) | `pathToFileURL` / `fileURLToPath` |
-| `zlib` | [zlib](./node/zlib.md) | 仅 `createGzip` |
+| `zlib` | [zlib](./node/zlib.md) | gzip / zlib / raw DEFLATE 双向；同步函数与 pipeline 转换 |
 | `worker_threads` | [worker_threads](./node/worker-threads.md) | 进程隔离的 worker：双向消息、`MessageChannel`、结构化克隆 |
 
 `tls` 与 `http2` 以可选**链接特性**实现，底层是随仓库引入的 mbedTLS 与 nghttp2：

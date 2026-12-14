@@ -9,16 +9,13 @@
  */
 
 #include "../node_common.h"
+#include "stream_kinds.h"
+
+/* From `pipeline.c`: the synchronous pipeline and its completion helpers. */
+int xt_node_stream_run(int32_t argc, xt_value *argv, xt_value *error);
+int xt_node_stream_register_completion(xt_value stream, xt_value onDone, xt_value onError, int drain);
 
 static xt_value xt_stream_proto(void);
-
-typedef enum {
-  XT_STREAM_READABLE,
-  XT_STREAM_WRITABLE,
-  XT_STREAM_DUPLEX,
-  XT_STREAM_TRANSFORM,
-  XT_STREAM_PASSTHROUGH,
-} xt_stream_kind;
 
 static xt_value xt_stream_new(xt_stream_kind kind) {
   xt_value stream = xt_object_new_with_proto(xt_stream_proto());
@@ -39,6 +36,14 @@ xt_value xt_node_stream_proto(void) { return xt_stream_proto(); }
 
 static int xt_stream_kind_of(xt_value stream) {
   return (int)xt_to_number(xt_object_get_cstr(stream, "__kind"));
+}
+
+/* Classify a value for `pipeline.c`; -1 when it is not a node stream. */
+int xt_node_stream_kind_value(xt_value stream) {
+  if (!XT_IS_OBJECT(stream)) return -1;
+  xt_value kind = xt_object_get_cstr(stream, "__kind");
+  if (!XT_IS_NUMBER(kind)) return -1;
+  return (int)xt_to_number(kind);
 }
 
 static xt_value xt_stream_buffer(xt_value stream) {
@@ -353,6 +358,25 @@ xt_value xt_duplex_ctor(int32_t argc, xt_value *argv) { return xt_stream_from_op
 xt_value xt_transform_ctor(int32_t argc, xt_value *argv) { return xt_stream_from_options(argc, argv, XT_STREAM_TRANSFORM); }
 xt_value xt_pass_through_ctor(int32_t argc, xt_value *argv) { return xt_stream_from_options(argc, argv, XT_STREAM_PASSTHROUGH); }
 
+/* -- callback forms ------------------------------------------------------- */
+
+static xt_value xt_stream_finished_done(xt_value thisValue, xt_value env, int32_t argc, xt_value *argv) {
+  (void)thisValue;
+  (void)argc;
+  (void)argv;
+  xt_value callback = xt_closure_env(env, 0);
+  if (XT_IS_FUNCTION(callback)) xt_closure_call(callback, 0, NULL);
+  return XT_UNDEFINED;
+}
+
+static xt_value xt_stream_finished_error(xt_value thisValue, xt_value env, int32_t argc, xt_value *argv) {
+  (void)thisValue;
+  xt_value callback = xt_closure_env(env, 0);
+  xt_value error = xt_arg(argc, argv, 0);
+  if (XT_IS_FUNCTION(callback)) xt_closure_call(callback, 1, &error);
+  return XT_UNDEFINED;
+}
+
 /* `Readable.from(iterable)` and friends: the namespace dispatcher. */
 xt_value xt_stream_static(xt_value name, int32_t argc, xt_value *argv) {
   const char *fn = xt_string_data(name);
@@ -388,11 +412,36 @@ xt_value xt_stream_static(xt_value name, int32_t argc, xt_value *argv) {
     /* The synchronous stream model does not track these states. */
     return XT_FALSE;
   }
-  if (strcmp(fn, "finished") == 0 || strcmp(fn, "pipeline") == 0) {
-    /* Streams deliver synchronously, so the operation is already complete: call
-     * the trailing callback with no error. */
-    xt_value cb = xt_arg(argc, argv, argc - 1);
-    if (XT_IS_FUNCTION(cb)) xt_closure_call(cb, 0, NULL);
+  if (strcmp(fn, "finished") == 0) {
+    /* `finished(stream, callback)`: the callback runs when the stream ends,
+     * finishes or closes (or receives the error). */
+    xt_value stream = xt_arg(argc, argv, 0);
+    xt_value callback = XT_UNDEFINED;
+    for (int32_t i = 0; i < argc; i++) {
+      if (XT_IS_FUNCTION(argv[i])) callback = argv[i];
+    }
+    if (XT_IS_FUNCTION(callback)) {
+      xt_value env[1] = {callback};
+      xt_value done = xt_closure_new((void *)xt_stream_finished_done, 1, env);
+      xt_value failed = xt_closure_new((void *)xt_stream_finished_error, 1, env);
+      xt_node_stream_register_completion(stream, done, failed, 1);
+    }
+    return XT_UNDEFINED;
+  }
+  if (strcmp(fn, "pipeline") == 0) {
+    /* `pipeline(source, ...transforms, destination, callback)`. */
+    int32_t count = argc;
+    xt_value callback = XT_UNDEFINED;
+    if (argc > 0 && XT_IS_FUNCTION(argv[argc - 1])) {
+      callback = argv[argc - 1];
+      count--;
+    }
+    xt_value error = XT_UNDEFINED;
+    int ok = xt_node_stream_run(count, argv, &error);
+    if (XT_IS_FUNCTION(callback)) {
+      if (ok) xt_call_with_this(callback, XT_UNDEFINED, 0, NULL);
+      else xt_call_with_this(callback, XT_UNDEFINED, 1, &error);
+    }
     return XT_UNDEFINED;
   }
   return xt_undefined();

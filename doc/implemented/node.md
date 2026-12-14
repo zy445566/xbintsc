@@ -29,7 +29,7 @@ work on another. Missing or different behaviour is recorded under
 | `process` | [process](./node/process.md) | object: methods and properties |
 | `buffer` | [buffer](./node/buffer.md) | `Buffer` keeps its bytes in an `ArrayBuffer` store, not in properties |
 | `stream` | [stream](./node/stream.md) | `Readable` / `Writable` / `Duplex` / `Transform` / `PassThrough` |
-| `stream/promises` | [stream/promises](./node/stream-promises.md) | `pipeline` only |
+| `stream/promises` | [stream/promises](./node/stream-promises.md) | `pipeline` and `finished` over the synchronous stream model |
 | `stream/web` | [stream/web](./node/stream-web.md) | WHATWG streams, re-exported from the core runtime |
 | `net` | [net](./node/net.md) | TCP server and client |
 | `dgram` | [dgram](./node/dgram.md) | UDP sockets |
@@ -45,7 +45,7 @@ work on another. Missing or different behaviour is recorded under
 | `test` | [test](./node/test.md) | minimal TAP runner |
 | `crypto` | [crypto](./node/crypto.md) | `createHash` (SHA-1 / SHA-256) |
 | `url` | [url](./node/url.md) | `pathToFileURL` / `fileURLToPath` |
-| `zlib` | [zlib](./node/zlib.md) | `createGzip` only |
+| `zlib` | [zlib](./node/zlib.md) | gzip / zlib / raw DEFLATE, both directions; sync helpers and pipeline transforms |
 | `worker_threads` | [worker_threads](./node/worker-threads.md) | process-isolated workers: two-way messaging, `MessageChannel`, structured clone |
 
 Additional small modules are provided with their core surface: `timers`

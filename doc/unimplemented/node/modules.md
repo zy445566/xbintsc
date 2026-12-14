@@ -14,8 +14,9 @@ implemented; see [implemented: Node extension](../../implemented/node.md)):
 | `https` | TLS version of HTTP; use `http2` or `tls` directly, or `fetch` for `https://` |
 | `cluster` / `vm` | other core modules not listed |
 
-> `crypto` (only `createHash`, now with the streaming API), `url` (only
-> `pathToFileURL` / `fileURLToPath`), `child_process` (only `spawnSync` /
-> `spawn` / `execFile` / `execSync`), `zlib` (only `createGzip`) and
-> `worker_threads` (only `Worker` / `isMainThread` / `workerData` /
-> `parentPort`) are partially implemented.
+> `crypto` (only `createHash` with SHA-1/SHA-256, plus randomness and PBKDF2),
+> `url` (only `pathToFileURL` / `fileURLToPath`), `child_process` (only
+> `spawnSync` / `spawn` / `execFile` / `execSync`), `zlib` (no brotli/zstd
+> codec; single-member gzip only; preset dictionary and the `options` argument
+> unsupported) and `worker_threads` (only `Worker` / `isMainThread` /
+> `workerData` / `parentPort`) are partially implemented.

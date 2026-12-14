@@ -93,8 +93,9 @@ and writes happen synchronously as the stream is consumed:
   `{ encoding: "utf8" }` yields strings, otherwise chunks are `Buffer`s.
 - A write stream opens its path on the first `write()` / `end()`, writes each
   chunk immediately, and emits `open`, `error`, `finish` and `close`.
-- The objects keep the `_path` / `_kind` properties the `stream/promises`
-  `pipeline` uses to drain descriptor-shaped sources and destinations.
+- `stream/promises`'s `pipeline` consumes these streams through their `data` /
+  `write` methods; the objects also keep the `_path` / `_kind` properties so a
+  plain descriptor can still be drained by path.
 
 There is no backpressure or asynchronous flush: a slow reader does not pause the
 producer, and `createReadStream({ signal })` ignores the signal. For large files

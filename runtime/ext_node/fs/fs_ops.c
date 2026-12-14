@@ -208,8 +208,16 @@ xt_value xt_node_rm(int32_t argc, xt_value *argv) {
   if (!path) return xt_undefined();
 
   int recursive = argc > 1 && xt_fs_recursive(argv[1]);
+  int force = argc > 1 && XT_IS_OBJECT(argv[1]) && xt_truthy(xt_object_get_cstr(argv[1], "force"));
   int status = recursive ? xt_fs_remove_recursive(path) : remove(path);
-  if (status != 0) xt_fs_error("remove", path);
+  if (status != 0) {
+    int error = errno;
+    /* `{ force: true }` ignores a missing path, like Node's `fs.rmSync`. */
+    if (!(force && error == ENOENT)) {
+      errno = error;
+      xt_fs_error("remove", path);
+    }
+  }
   return xt_undefined();
 }
 

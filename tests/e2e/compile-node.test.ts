@@ -425,33 +425,38 @@ describeE2E("end-to-end compilation (node extension)", (harness) => {
     const base = join(harness.workdir, `list_${Math.random().toString(36).slice(2)}`);
     const source = `
       import { globSync, mkdirSync, opendirSync, rmSync, writeFileSync } from "fs";
-      const base = ${JSON.stringify(base)};
-      mkdirSync(base + "/sub/deep", { recursive: true });
-      writeFileSync(base + "/a.txt", "a");
-      writeFileSync(base + "/b.md", "b");
-      writeFileSync(base + "/sub/c.txt", "c");
-      writeFileSync(base + "/sub/deep/d.txt", "d");
-      const dir = opendirSync(base);
-      const names = [];
-      let entry = dir.readSync();
-      while (entry !== null) { names.push(entry.name); entry = dir.readSync(); }
-      console.log("dir", names.sort().join(","));
-      dir.closeSync();
-      const asyncDir = opendirSync(base + "/sub");
-      const seen = [];
-      asyncDir.read((error, item) => { if (item) seen.push(item.name); });
-      asyncDir.read((error, item) => { if (item) seen.push(item.name); });
-      asyncDir.close(() => seen.push("closed"));
-      console.log("async", seen.sort().join(","));
-      console.log("star", globSync("*.txt", { cwd: base }).join(","));
-      console.log("rec", globSync("**/*.txt", { cwd: base }).sort().join(","));
-      console.log("question", globSync("?.txt", { cwd: base }).join(","));
-      console.log("class", globSync("[ab].txt", { cwd: base }).join(","));
-      console.log("array", globSync(["*.md", "*.txt"], { cwd: base }).sort().join(","));
-      const entries = globSync("*.txt", { cwd: base, withFileTypes: true });
-      console.log("dirent", entries.map((item) => item.name + ":" + item.isFile()).join(","));
-      try { opendirSync(base + "/missing"); } catch (error) { console.log("opendir", error.code); }
-      rmSync(base, { recursive: true });
+      async function main(): Promise<void> {
+        const base = ${JSON.stringify(base)};
+        mkdirSync(base + "/sub/deep", { recursive: true });
+        writeFileSync(base + "/a.txt", "a");
+        writeFileSync(base + "/b.md", "b");
+        writeFileSync(base + "/sub/c.txt", "c");
+        writeFileSync(base + "/sub/deep/d.txt", "d");
+        const dir = opendirSync(base);
+        const names = [];
+        let entry = dir.readSync();
+        while (entry !== null) { names.push(entry.name); entry = dir.readSync(); }
+        console.log("dir", names.sort().join(","));
+        dir.closeSync();
+        const asyncDir = opendirSync(base + "/sub");
+        const seen: string[] = [];
+        asyncDir.read((error, item) => { if (item) seen.push(item.name); });
+        asyncDir.read((error, item) => { if (item) seen.push(item.name); });
+        asyncDir.close(() => seen.push("closed"));
+        // Dir callbacks run on a microtask, like Node's asynchronous Dir.
+        await new Promise<void>((resolve) => setTimeout(resolve, 5));
+        console.log("async", seen.sort().join(","));
+        console.log("star", globSync("*.txt", { cwd: base }).join(","));
+        console.log("rec", globSync("**/*.txt", { cwd: base }).sort().join(","));
+        console.log("question", globSync("?.txt", { cwd: base }).join(","));
+        console.log("class", globSync("[ab].txt", { cwd: base }).join(","));
+        console.log("array", globSync(["*.md", "*.txt"], { cwd: base }).sort().join(","));
+        const entries = globSync("*.txt", { cwd: base, withFileTypes: true });
+        console.log("dirent", entries.map((item) => item.name + ":" + item.isFile()).join(","));
+        try { opendirSync(base + "/missing"); } catch (error) { console.log("opendir", error.code); }
+        rmSync(base, { recursive: true });
+      }
+      main();
     `;
     expect(runProgram(source, { extensions: true })).toBe(
       "dir a.txt,b.md,sub\nasync c.txt,closed,deep\nstar a.txt\nrec a.txt,sub/c.txt,sub/deep/d.txt\nquestion a.txt\nclass a.txt\narray a.txt,b.md\ndirent a.txt:true\nopendir ENOENT",
@@ -531,7 +536,9 @@ describeE2E("end-to-end compilation (node extension)", (harness) => {
         const dir = await fsp.opendir(base);
         console.log("opendir", dir.readSync().name.length > 0);
         dir.closeSync();
-        (await fsp.watch(base)).close();
+        // fsp.watch returns an async iterator; return() closes the watcher.
+        const watcher = fsp.watch(base);
+        await watcher.return();
         await fsp.unlink(base + "/hard.txt");
         try { await fsp.readFile(base + "/missing.txt"); } catch (error) { console.log("reject", error.code); }
 

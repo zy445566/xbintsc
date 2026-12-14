@@ -90,6 +90,9 @@ typedef struct {
   int dereference;
   int preserve;
   int with_types;
+  /* An `AbortSignal` aborted the operation: the promise is already rejected
+   * and the completion handler must not settle it again. */
+  int aborted;
 
   /* worker results */
   int err;
@@ -116,9 +119,16 @@ xt_value xt_fh_new(xt_value fdValue);
 
 /* Job lifecycle (async_job.c). */
 xt_fs_job *xt_fs_job_new(xt_fs_job_kind kind);
-/** Create the promise and submit; returns it. */
+/** Create the promise and submit; returns it. Rejects immediately when the
+ *  `AbortSignal` in `roots[2]` is already aborted. */
 xt_value xt_fs_job_submit(xt_fs_job *job);
 void xt_fs_job_fail(xt_fs_job *job, int err, const char *syscall, const char *path);
+
+/* AbortSignal support (async_job.c). `options.signal` is stored in `roots[2]`;
+ *  an abort rejects the pending promise with the signal's reason and marks the
+ *  job so its completion is discarded. */
+xt_value xt_fs_option_signal(xt_value options);
+xt_value xt_fs_abort_reason(xt_value signal);
 
 /* Implemented by async_worker.c / async_complete.c. */
 void xt_fs_job_run(xt_async_job *job);

@@ -60,7 +60,7 @@ readFile("package.json", "utf8", (error, text) => {
 | `linkSync(existing, newPath)` | `xt_node_link` | hard link |
 | `symlinkSync(target, path[, type])` | `xt_node_symlink` | symbolic link |
 | `readlinkSync(path)` | `xt_node_readlink` | read a symbolic link target |
-| `opendirSync(path[, options])` | `xt_node_opendir` | returns a `Dir` (`readSync` / `closeSync` / `read` / `close`) |
+| `opendirSync(path[, options])` | `xt_node_opendir` | returns a `Dir` (`readSync` / `closeSync`; `read` / `close` callbacks run on a microtask or return a Promise; async-iterable) |
 | `globSync(pattern[, options])` | `xt_node_glob` | glob matching (`*`, `?`, `[...]`, `**`), `{ cwd, withFileTypes }` |
 | `openSync(path[, flags[, mode]])` | `xt_node_open` | open a file descriptor |
 | `closeSync(fd)` | `xt_node_close` | close a descriptor |
@@ -74,18 +74,30 @@ readFile("package.json", "utf8", (error, text) => {
 | `fchmodSync(fd, mode)` | `xt_node_fchmod` | `chmod` for a descriptor |
 | `fchownSync(fd, uid, gid)` | `xt_node_fchown` | `chown` for a descriptor |
 | `futimesSync(fd, atime, mtime)` | `xt_node_futimes` | `utimes` for a descriptor |
-| `watch(filename[, options][, listener])` | `xt_node_watch` | returns an emitter-shaped watcher (never fires; see [Unimplemented: `fs`](../../unimplemented/node/fs.md)) |
-| `watchFile(filename[, options], listener)` | `xt_node_watch_file` | polling-shaped `StatWatcher` (never fires) |
+| `watch(filename[, options][, listener])` | `xt_node_watch` | real file/directory watcher (polling backend, 100 ms); `change` / `rename` events, `{ recursive, signal }`, `close()` |
+| `watchFile(filename[, options], listener)` | `xt_node_watch_file` | polling-shaped `StatWatcher` (never fires; see [Unimplemented: `fs`](../../unimplemented/node/fs.md)) |
 | `unwatchFile(filename[, listener])` | `xt_node_unwatch_file` | stop watching |
 | `constants` | `xt_fs_constants` | `F_OK` / `R_OK` / `W_OK` / `X_OK`, `COPYFILE_*`, `O_*`, `S_IF*` (host values) |
 | `promises` | `xt_fs_promises` | the `fs/promises` facade (see [`fs/promises`](./fs-promises.md)) |
 
 
+## Watching
+
+`watch(path[, options][, listener])` starts a polling watcher
+(`runtime/ext_node/fs/watch_backend.c`): a thread snapshots the file — or the
+directory tree with `{ recursive: true }` — every 100 ms and the reactor
+delivers `rename` (created/removed) and `change` (mtime/size) events with the
+entry's relative filename. The returned object is an emitter with `close()`;
+`{ signal }` aborts it. `fs.promises.watch` exposes the same backend as an async
+iterator of `{ eventType, filename }`. `watchFile` / `unwatchFile` remain inert.
+
 ## Streams
 
 `createReadStream` and `createWriteStream` return node-stream objects backed by
-the host filesystem. xbintsc has no asynchronous I/O loop for streams, so reads
-and writes happen synchronously as the stream is consumed:
+the host filesystem. These path-based factories read and write synchronously as
+the stream is consumed; use `FileHandle.createReadStream` /
+`createWriteStream` from `fs/promises` for asynchronous chunks (see
+[`fs/promises`](./fs-promises.md#streams)):
 
 - A read stream reads `highWaterMark` bytes (default 64 KiB) at a time. It works
   with `for await`, `yield*` (inside an async generator), `.on("data")`,
@@ -97,10 +109,11 @@ and writes happen synchronously as the stream is consumed:
   `write` methods; the objects also keep the `_path` / `_kind` properties so a
   plain descriptor can still be drained by path.
 
-There is no backpressure or asynchronous flush: a slow reader does not pause the
-producer, and `createReadStream({ signal })` ignores the signal. For large files
-that is still bounded by `highWaterMark`, but reading blocks the thread between
-chunks.
+The path-based streams have no backpressure or asynchronous flush: a slow reader
+does not pause the producer, and `createReadStream({ signal })` ignores the
+signal. For large files that is still bounded by `highWaterMark`, but reading
+blocks the thread between chunks. The `FileHandle` streams are asynchronous and
+support both backpressure and cancellation.
 
 ## Encoding support
 

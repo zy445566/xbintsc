@@ -20,6 +20,7 @@ Location: `runtime/xt_async.c`, `runtime/xt_coroutine.c`, `runtime/xt_promise.c`
 - `async function*` closures are marked with `xt_function_set_async_generator`; each `.next()` / `.throw()` / `.return()` enqueues a request and returns a promise.
 - The body runs on the generator coroutine and may suspend at either `yield` or `await`; `xt_generator_await` parks it on the awaited promise and leaves the current request pending until the next yield or completion.
 - `for await...of` lowers to `xt_async_iter_open` / `xt_async_iter_next` + `xt_await`, so it consumes both async iterables and the synchronous iteration protocol. `Symbol.asyncIterator` is supported.
+- `yield*` inside an async generator awaits an async delegate step by step (for example `yield* handle.createReadStream()`), while a synchronous generator keeps the synchronous delegation path.
 
 ## Generators
 
@@ -43,12 +44,12 @@ Location: `runtime/xt_async.c`, `runtime/xt_coroutine.c`, `runtime/xt_promise.c`
 
 ## Asynchronous I/O offload
 
-- `runtime/xt_async_io.c` owns a small pool of worker threads (four by default, created lazily). Jobs are split in two halves: a `run` function on a worker that may only touch plain C memory, and a `complete` function on the main thread that builds values and settles the promise. The split is what keeps the collector and the value model single-threaded.
+- `runtime/xt_async_io.c` owns a pool of worker threads (four by default, created lazily). `UV_THREADPOOL_SIZE` or the xbintsc-only `XT_ASYNC_WORKERS` sizes it at start up (1–1024). Jobs are split in two halves: a `run` function on a worker that may only touch plain C memory, and a `complete` function on the main thread that builds values and settles the promise. The split is what keeps the collector and the value model single-threaded.
 - A completed job wakes `select(2)` through a self-pipe (POSIX) or a loopback UDP socket (Windows); the reactor also polls the pool, so a failed wakeup degrades to a short wait instead of a hang.
 - While a job is queued or running, up to four values per job (its promise, and for `fetch` the headers object) are kept in the job's root slots and scanned by the collector.
-- `fetch` runs each request/redirect hop as a job; `fs/promises` runs every file and descriptor operation as a job. Neither blocks timers, sockets or other `await`s.
+- `fetch` runs each request/redirect hop as a job; `fs/promises` runs every file and descriptor operation as a job. Neither blocks timers, sockets or other `await`s. `fs/promises` operations accept `{ signal }`: abort rejects the pending promise immediately, and the worker's eventual result is discarded.
 - The event loop stays alive while jobs are outstanding (`xt_loop_has_work`), and exits once the pool is idle again.
 
-Known limits of the asynchronous surface (streaming/abortable `fetch`, inert
-`fs.watch`, four-worker pool) are listed in
+Known limits of the asynchronous surface (streaming/abortable `fetch`, polling
+`fs.watch` backend, default pool size) are listed in
 [Runtime deviations](../unimplemented/deviations.md) and the Node pages.

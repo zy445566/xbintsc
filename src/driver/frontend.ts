@@ -65,6 +65,11 @@ export function parseEntry(
   const absoluteEntry = resolve(entryPath);
   const sourceText = readSourceText(absoluteEntry);
   const file = new SourceFile(absoluteEntry, sourceText);
+  /* This first parse only decides whether the file is a module. When it is,
+   * `bundleModules` parses the same text again into the same bag, so a parse
+   * error would be reported twice; roll the probe's diagnostics back before
+   * handing the file to the bundler. */
+  const probeMark = diagnostics.mark();
   const parser = new Parser(file, diagnostics);
   let sourceFile = parser.parseSourceFile();
   const isModule =
@@ -76,6 +81,7 @@ export function parseEntry(
     ) || collectDynamicImportSites(sourceFile).length > 0;
   let cacheText = sourceText;
   if (isModule) {
+    diagnostics.reset(probeMark);
     const bundled = bundleModules(absoluteEntry, diagnostics, externalModuleSpecifiers(registry), registry.assetLoaders(), moduleOverrides);
     if (bundled) {
       sourceFile = bundled.sourceFile;

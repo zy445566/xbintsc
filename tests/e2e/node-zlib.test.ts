@@ -81,6 +81,42 @@ describeE2E("end-to-end compilation (zlib and stream/promises)", (harness) => {
     expect(runProgram(source, { extensions: true })).toBe("0 0 0");
   });
 
+  it("applies createDeflate and createDeflateRaw (and their inflate counterparts)", () => {
+    const source = `
+      import { createDeflate, createDeflateRaw, createInflate, createInflateRaw } from "node:zlib";
+      import { Readable, Writable } from "node:stream";
+      import { pipeline } from "node:stream/promises";
+      const text = "raw deflate transform ".repeat(40);
+
+      function collect() {
+        const chunks: unknown[] = [];
+        const sink = new Writable({
+          write(chunk: unknown, _encoding: unknown, callback: () => void) {
+            chunks.push(chunk);
+            callback();
+          },
+        });
+        return { sink, chunks };
+      }
+
+      const deflated = collect();
+      await pipeline(Readable.from([text]), createDeflate(), deflated.sink);
+      const rawDeflated = collect();
+      await pipeline(Readable.from([text]), createDeflateRaw(), rawDeflated.sink);
+      console.log(Buffer.isBuffer(deflated.chunks[0]), Buffer.isBuffer(rawDeflated.chunks[0]));
+      const zlibBytes = (deflated.chunks[0] as any).length;
+      const rawBytes = (rawDeflated.chunks[0] as any).length;
+      console.log(zlibBytes > 0, zlibBytes < text.length, rawBytes > 0, rawBytes < text.length);
+
+      const inflated = collect();
+      await pipeline(Readable.from([deflated.chunks[0]]), createInflate(), inflated.sink);
+      const rawInflated = collect();
+      await pipeline(Readable.from([rawDeflated.chunks[0]]), createInflateRaw(), rawInflated.sink);
+      console.log(String(inflated.chunks[0]) === text, String(rawInflated.chunks[0]) === text);
+    `;
+    expect(runProgram(source, { extensions: true })).toBe("true true\ntrue true true true\ntrue true");
+  });
+
   it("decompresses gzip, zlib and raw-DEFLATE fixtures produced by Node", () => {
     const base = harness.workdir;
     const payload = "node zlib fixture ".repeat(50);

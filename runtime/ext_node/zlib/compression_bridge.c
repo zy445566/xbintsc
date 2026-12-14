@@ -24,6 +24,20 @@ static unsigned char *bridge_compress_raw(const unsigned char *data, size_t leng
 static unsigned char *bridge_inflate_raw(const unsigned char *data, size_t length, size_t *out_length) {
   size_t out_len = 0;
   void *out = tinfl_decompress_mem_to_heap(data, length, &out_len, 0 /* raw deflate */);
+  if (out == NULL && out_len == 0) {
+    /* A valid stream may decompress to zero bytes, which the heap helper
+     * reports as a NULL buffer. Probe the stream once so an empty payload is
+     * not mistaken for corrupt input. */
+    mz_uint8 probe = 0;
+    size_t probe_len = tinfl_decompress_mem_to_mem(&probe, 1, data, length, 0);
+    if (probe_len == TINFL_DECOMPRESS_MEM_TO_MEM_FAILED) {
+      *out_length = 0;
+      return NULL;
+    }
+    out = malloc(1);
+    *out_length = 0;
+    return (unsigned char *)out;
+  }
   *out_length = out_len;
   return (unsigned char *)out;
 }

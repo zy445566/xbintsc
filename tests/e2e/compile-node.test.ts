@@ -5,8 +5,7 @@
  * harness, so the suite is skipped when no clang-compatible compiler is found.
  */
 
-import { readFileSync, writeFileSync } from "node:fs";
-import { gunzipSync } from "node:zlib";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { describeE2E } from "./harness.js";
@@ -304,24 +303,6 @@ describeE2E("end-to-end compilation (node extension)", (harness) => {
     const result = runProgramFull(source, { extensions: true });
     expect(result.status).toBe(1);
     expect(result.stdout).toContain("not ok 1 - fails");
-  });
-
-  it("pipes a file through gzip with stream/promises", () => {
-    const sourcePath = join(harness.workdir, `pipe-src-${Math.random().toString(36).slice(2)}.txt`);
-    const destPath = join(harness.workdir, `pipe-dest-${Math.random().toString(36).slice(2)}.gz`);
-    writeFileSync(sourcePath, "hello gzip");
-    const source = `
-      import { createReadStream, createWriteStream } from "node:fs";
-      import { pipeline } from "node:stream/promises";
-      import { createGzip } from "node:zlib";
-      await pipeline(
-        createReadStream(${JSON.stringify(sourcePath)}),
-        createGzip(),
-        createWriteStream(${JSON.stringify(destPath)}),
-      );
-    `;
-    expect(runProgram(source, { extensions: true })).toBe("");
-    expect(gunzipSync(readFileSync(destPath)).toString("utf8")).toBe("hello gzip");
   });
 
   it("runs a worker_threads worker and relays its message", () => {

@@ -388,12 +388,12 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y clang lld
       - run: npm ci
       - run: npx xbintsc doctor
-      - uses: actions/cache@v4
+      - uses: actions/cache@v5
         with:
           path: .xbintsc
           key: xbintsc-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - run: npx xbintsc build src/main.ts --out build
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: my-app-linux-x64
           path: build/main

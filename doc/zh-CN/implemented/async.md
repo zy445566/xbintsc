@@ -19,6 +19,7 @@
 - `async function*` 闭包用 `xt_function_set_async_generator` 标记；每次 `.next()` / `.throw()` / `.return()` 入队一个请求并返回 promise。
 - 函数体在生成器协程上运行，可在 `yield` 或 `await` 处挂起；`xt_generator_await` 将协程挂在被等待的 promise 上，并让当前请求保持 pending，直到下一次 yield 或函数体结束。
 - `for await...of` 降级为 `xt_async_iter_open` / `xt_async_iter_next` + `xt_await`，因此同时支持异步可迭代对象与同步迭代协议。`Symbol.asyncIterator` 已支持。
+- 异步生成器中的 `yield*` 会逐步 await 异步委托（例如 `yield* handle.createReadStream()`），同步生成器仍走同步委托路径。
 
 ## 生成器
 
@@ -42,10 +43,10 @@
 
 ## 异步 I/O offload
 
-- `runtime/xt_async_io.c` 维护一个小型工作线程池（默认 4 个，惰性创建）。每个 job 分成两半：worker 上的 `run` 只能访问纯 C 内存；主线程上的 `complete` 才构造值并 settle promise。这个拆分让回收器与值模型保持单线程。
+- `runtime/xt_async_io.c` 维护一个工作线程池（默认 4 个，惰性创建）。`UV_THREADPOOL_SIZE` 或 xbintsc 独有的 `XT_ASYNC_WORKERS` 可在启动时设定其大小（1–1024）。每个 job 分成两半：worker 上的 `run` 只能访问纯 C 内存；主线程上的 `complete` 才构造值并 settle promise。这个拆分让回收器与值模型保持单线程。
 - job 完成后通过自管道（POSIX）或回环 UDP 套接字（Windows）唤醒 `select(2)`；reactor 也会轮询线程池，因此唤醒失败只会退化为短暂等待，而不会挂起。
 - job 排队或运行期间，每个 job 最多四个值（promise；对 `fetch` 还有 headers 对象）保存在 job 的 root 槽中，由回收器扫描。
-- `fetch` 把每一跳请求/重定向作为 job 执行；`fs/promises` 把每个文件与描述符操作作为 job 执行。两者都不会阻塞定时器、套接字或其他 `await`。
+- `fetch` 把每一跳请求/重定向作为 job 执行；`fs/promises` 把每个文件与描述符操作作为 job 执行。两者都不会阻塞定时器、套接字或其他 `await`。`fs/promises` 操作接受 `{ signal }`：abort 会立即 reject 挂起的 promise，并丢弃 worker 最终结果。
 - 仍有 job 未完成时事件循环保持存活（`xt_loop_has_work`），线程池空闲后退出。
 
-异步表面的已知限制（`fetch` 无流式/abort、`fs.watch` 不触发、线程池固定 4 个 worker）列在[运行时偏差](../unimplemented/deviations.md)与各 Node 页面。
+异步表面的已知限制（`fetch` 无流式/abort、`fs.watch` 轮询后端、默认线程池大小）列在[运行时偏差](../unimplemented/deviations.md)与各 Node 页面。

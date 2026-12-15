@@ -31,6 +31,7 @@ xt_value xt_node_p_read_file(int32_t argc, xt_value *argv) {
   xt_fs_job *job = xt_fs_job_new(XT_FS_JOB_READ_FILE);
   job->path = xt_fs_take_string(argv[0]);
   job->text = xt_fs_copy_cstr(argc > 1 ? xt_fs_encoding(argv[1]) : NULL);
+  job->base.roots[2] = xt_fs_option_signal(argc > 1 ? argv[1] : XT_UNDEFINED);
   return xt_fs_job_submit(job);
 }
 
@@ -50,6 +51,7 @@ static xt_value xt_fs_write(int32_t argc, xt_value *argv, int append) {
       job->data = xt_fs_decode_text(data, (size_t)length, encoding, &job->data_length);
     }
   }
+  job->base.roots[2] = xt_fs_option_signal(argc > 2 ? argv[2] : XT_UNDEFINED);
   return xt_fs_job_submit(job);
 }
 
@@ -88,6 +90,7 @@ xt_value xt_node_p_rm(int32_t argc, xt_value *argv) {
   job->path = xt_fs_take_string(argv[0]);
   job->recursive = argc > 1 && xt_fs_option_recursive(argv[1]);
   job->force = xt_fs_option_bool(argc > 1 ? argv[1] : XT_UNDEFINED, "force", 0);
+  job->base.roots[2] = xt_fs_option_signal(argc > 1 ? argv[1] : XT_UNDEFINED);
   return xt_fs_job_submit(job);
 }
 
@@ -133,6 +136,7 @@ xt_value xt_node_p_cp(int32_t argc, xt_value *argv) {
   job->error_on_exist = xt_fs_option_bool(options, "errorOnExist", 0);
   job->dereference = xt_fs_option_bool(options, "dereference", 0);
   job->preserve = xt_fs_option_bool(options, "preserveTimestamps", 0);
+  job->base.roots[2] = xt_fs_option_signal(options);
   return xt_fs_job_submit(job);
 }
 
@@ -307,8 +311,7 @@ xt_value xt_node_p_glob(int32_t argc, xt_value *argv) {
   return xt_fs_job_submit(job);
 }
 
-/* There is no real file-watching backend yet; keep the synchronous inert
- * watcher behind an already-settled promise. */
-xt_value xt_node_p_watch(int32_t argc, xt_value *argv) {
-  return xt_fs_promisify(xt_node_watch, argc, argv);
-}
+/* `fs.promises.watch` returns an async iterator over the polling watcher; see
+ * watch.c and watch_backend.c. It is synchronous (not promise-returning), so a
+ * missing path surfaces on the iterator's first `next()` rejection. */
+xt_value xt_node_p_watch(int32_t argc, xt_value *argv) { return xt_node_fs_watch_iterate(argc, argv); }

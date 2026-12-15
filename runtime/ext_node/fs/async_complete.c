@@ -66,6 +66,8 @@ static void xt_fs_fd_read_complete(xt_fs_job *job) {
 
 void xt_fs_job_complete(xt_async_job *base) {
   xt_fs_job *job = (xt_fs_job *)base;
+  /* An abort already rejected the promise; just discard the result. */
+  if (job->aborted) return;
   if (job->err) {
     xt_fs_job_reject(job);
     return;

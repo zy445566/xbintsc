@@ -64,6 +64,7 @@ xt_value xt_node_glob(int32_t argc, xt_value *argv);
 xt_value xt_node_watch(int32_t argc, xt_value *argv);
 xt_value xt_node_watch_file(int32_t argc, xt_value *argv);
 xt_value xt_node_unwatch_file(int32_t argc, xt_value *argv);
+xt_value xt_node_fs_watch_iterate(int32_t argc, xt_value *argv);
 
 /* async_api.c — promise-returning counterparts, backed by the async I/O pool */
 xt_value xt_node_p_read_file(int32_t argc, xt_value *argv);

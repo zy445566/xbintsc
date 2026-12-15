@@ -57,7 +57,7 @@ readFile("package.json", "utf8", (error, text) => {
 | `linkSync(existing, newPath)` | `xt_node_link` | 硬链接 |
 | `symlinkSync(target, path[, type])` | `xt_node_symlink` | 符号链接 |
 | `readlinkSync(path)` | `xt_node_readlink` | 读取符号链接目标 |
-| `opendirSync(path[, options])` | `xt_node_opendir` | 返回 `Dir`（`readSync` / `closeSync` / `read` / `close`） |
+| `opendirSync(path[, options])` | `xt_node_opendir` | 返回 `Dir`（`readSync` / `closeSync`；`read` / `close` 回调在微任务上执行或返回 Promise；可异步迭代） |
 | `globSync(pattern[, options])` | `xt_node_glob` | glob 匹配（`*` / `?` / `[...]` / `**`），`{ cwd, withFileTypes }` |
 | `openSync(path[, flags[, mode]])` | `xt_node_open` | 打开文件描述符 |
 | `closeSync(fd)` | `xt_node_close` | 关闭描述符 |
@@ -71,22 +71,26 @@ readFile("package.json", "utf8", (error, text) => {
 | `fchmodSync(fd, mode)` | `xt_node_fchmod` | 描述符的 `chmod` |
 | `fchownSync(fd, uid, gid)` | `xt_node_fchown` | 描述符的 `chown` |
 | `futimesSync(fd, atime, mtime)` | `xt_node_futimes` | 描述符的 `utimes` |
-| `watch(filename[, options][, listener])` | `xt_node_watch` | 返回发射器形态的 watcher（不会触发，见[未实现：`fs`](../../unimplemented/node/fs.md)） |
-| `watchFile(filename[, options], listener)` | `xt_node_watch_file` | 轮询形态的 `StatWatcher`（不会触发） |
+| `watch(filename[, options][, listener])` | `xt_node_watch` | 真正的文件/目录 watcher（轮询后端，100 ms）；`change` / `rename` 事件、`{ recursive, signal }`、`close()` |
+| `watchFile(filename[, options], listener)` | `xt_node_watch_file` | 轮询形态的 `StatWatcher`（不会触发，见[未实现：`fs`](../../unimplemented/node/fs.md)） |
 | `unwatchFile(filename[, listener])` | `xt_node_unwatch_file` | 停止监听 |
 | `constants` | `xt_fs_constants` | `F_OK` / `R_OK` / `W_OK` / `X_OK`、`COPYFILE_*`、`O_*`、`S_IF*`（宿主值） |
 | `promises` | `xt_fs_promises` | `fs/promises` 门面（见 [`fs/promises`](./fs-promises.md)） |
 
 
+## 文件监听
+
+`watch(path[, options][, listener])` 启动轮询 watcher（`runtime/ext_node/fs/watch_backend.c`）：线程每 100 ms 对文件做一次快照（`{ recursive: true }` 时为整棵目录树），reactor 以条目的相对文件名投递 `rename`（创建/删除）与 `change`（mtime/size）事件。返回对象是带 `close()` 的发射器；`{ signal }` 可中止它。`fs.promises.watch` 把同一后端暴露为 `{ eventType, filename }` 的异步迭代器。`watchFile` / `unwatchFile` 仍不触发。
+
 ## 流
 
-`createReadStream` 与 `createWriteStream` 返回由宿主文件系统支撑的 node stream 对象。xbintsc 没有面向流的异步 I/O 循环，因此读写会随着流的消费同步进行：
+`createReadStream` 与 `createWriteStream` 返回由宿主文件系统支撑的 node stream 对象。这些基于路径的工厂会随着流的消费同步读写；需要异步分块时请用 `fs/promises` 的 `FileHandle.createReadStream` / `createWriteStream`（见 [`fs/promises`](./fs-promises.md#流)）：
 
 - 读取流每次读取 `highWaterMark` 字节（默认 64 KiB）。它可用于 `for await`、异步生成器中的 `yield*`、`.on("data")`、`.pipe(destination)` 以及 `stream/promises` 的 `pipeline`。传入 `{ encoding: "utf8" }` 时产出字符串，否则产出 `Buffer`。
 - 写入流在第一次 `write()` / `end()` 时打开路径，立即写入每个分块，并触发 `open`、`error`、`finish`、`close` 事件。
 - `stream/promises` 的 `pipeline` 通过流的 `data` / `write` 方法消费这些流；对象同时保留 `_path` / `_kind` 属性，因此普通描述符仍可按路径排空。
 
-没有背压，也没有异步 flush：慢消费者不会暂停生产者，`createReadStream({ signal })` 会忽略信号。大文件仍受 `highWaterMark` 限制，但两次分块之间会阻塞线程。
+基于路径的流没有背压，也没有异步 flush：慢消费者不会暂停生产者，`createReadStream({ signal })` 会忽略信号。大文件仍受 `highWaterMark` 限制，但两次分块之间会阻塞线程。`FileHandle` 流是异步的，同时支持背压与取消。
 
 ## 编码支持
 

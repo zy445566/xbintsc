@@ -41,10 +41,31 @@
 #include <unistd.h>
 #endif
 
+/* Node's default thread-pool size. `UV_THREADPOOL_SIZE` (or the xbintsc-only
+ * `XT_ASYNC_WORKERS` alias) overrides it, so a program that fires hundreds of
+ * blocking operations at once can widen the pool instead of queueing them
+ * behind four workers. The value is read once, before the first worker start. */
 #define XT_ASYNC_WORKERS 4
+#define XT_ASYNC_MAX_WORKERS 1024
 /* A fallback bound for the reactor wait while work is outstanding. With a
  * working wakeup the wait ends immediately when a job completes. */
 #define XT_ASYNC_POLL_MS 10
+
+static int xt_async_worker_limit(void) {
+  static int limit = -1;
+  if (limit >= 0) return limit;
+  limit = XT_ASYNC_WORKERS;
+  const char *value = getenv("UV_THREADPOOL_SIZE");
+  if (value == NULL || value[0] == '\0') value = getenv("XT_ASYNC_WORKERS");
+  if (value != NULL && value[0] != '\0') {
+    char *end = NULL;
+    long parsed = strtol(value, &end, 10);
+    if (end != NULL && end[0] == '\0' && parsed > 0 && parsed <= XT_ASYNC_MAX_WORKERS) {
+      limit = (int)parsed;
+    }
+  }
+  return limit;
+}
 
 static xt_async_job *xt_async_work_head = NULL;
 static xt_async_job *xt_async_work_tail = NULL;
@@ -268,7 +289,8 @@ static void *xt_async_worker_entry(void *argument) {
 static void xt_async_start_workers(void) {
   if (xt_async_workers_started) return;
   xt_async_workers_started = 1;
-  for (int i = 0; i < XT_ASYNC_WORKERS; i++) {
+  int limit = xt_async_worker_limit();
+  for (int i = 0; i < limit; i++) {
 #if defined(_WIN32)
     uintptr_t handle = _beginthreadex(NULL, 0, xt_async_worker_entry, NULL, 0, NULL);
     if (handle == 0) break;

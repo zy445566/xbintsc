@@ -432,19 +432,34 @@ void xt_generator_wake(void *pointer, xt_value value, int rejected) {
   else xt_generator_drain_requests(gen);
 }
 
-/* `yield* delegate`: relay every value the delegate produces. */
+/* `yield* delegate`: relay every value the delegate produces. Inside an
+ * asynchronous generator an async iterable is awaited step by step; the
+ * synchronous path stays allocation-free and does not suspend. */
 xt_value xt_yield_star(xt_value delegate) {
   xt_value nextName = xt_string_from_cstr("next");
   int usesNext = XT_IS_FUNCTION(xt_get(delegate, nextName));
-  /* A plain iterable (`[Symbol.iterator]` but no `next`) resolves through the
-   * iteration protocol; arrays/strings/Map/Set keep their index protocol. */
-  if (!usesNext) delegate = xt_iter_open(delegate);
+  int usesAsync = 0;
+  xt_value asyncMethod = xt_get(delegate, xt_symbol_well_known("asyncIterator"));
+  if (XT_IS_FUNCTION(asyncMethod) && g_active_generator != NULL && g_active_generator->is_async &&
+      g_active_generator->coroutine != NULL &&
+      xt_coroutine_is_current(g_active_generator->coroutine)) {
+    usesAsync = 1;
+    delegate = xt_async_iter_open(delegate);
+  } else if (!usesNext) {
+    /* A plain iterable (`[Symbol.iterator]` but no `next`) resolves through the
+     * iteration protocol; arrays/strings/Map/Set keep their index protocol. */
+    delegate = xt_iter_open(delegate);
+  }
   xt_value sent = XT_UNDEFINED;
   int32_t index = 0;
   for (;;) {
     xt_value value;
     int done;
-    if (usesNext) {
+    if (usesAsync) {
+      xt_value step = xt_await(xt_async_iter_next(delegate));
+      done = xt_truthy(xt_get(step, xt_string_from_cstr("done")));
+      value = xt_get(step, xt_string_from_cstr("value"));
+    } else if (usesNext) {
       xt_value step = xt_call_method(delegate, nextName, 1, &sent);
       done = xt_truthy(xt_get(step, xt_string_from_cstr("done")));
       value = xt_get(step, xt_string_from_cstr("value"));

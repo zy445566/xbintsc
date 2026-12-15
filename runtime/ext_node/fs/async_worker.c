@@ -482,6 +482,12 @@ void xt_fs_job_run(xt_async_job *base) {
     case XT_FS_JOB_FD_WRITE_FILE:
       if (xt_fs_worker_write_fd(job->fd, job->data, job->data_length) != 0) {
         xt_fs_job_fail(job, errno, "write", NULL);
+      } else if (job->flags) {
+#if defined(_WIN32)
+        if (_commit(job->fd) != 0) xt_fs_job_fail(job, errno, "fsync", NULL);
+#else
+        if (fsync(job->fd) != 0) xt_fs_job_fail(job, errno, "fsync", NULL);
+#endif
       }
       break;
     case XT_FS_JOB_FD_CLOSE:

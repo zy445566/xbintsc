@@ -211,7 +211,7 @@ jobs:
       # reference platform (the other matrix jobs would publish duplicates).
       - name: Upload coverage reports
         if: runner.os == 'Linux' && runner.arch == 'X64'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: coverage-${{ github.sha }}
           path: coverage/

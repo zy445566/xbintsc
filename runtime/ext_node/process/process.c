@@ -234,7 +234,9 @@ xt_value xt_process_kill_error(int err) {
  */
 int xt_process_send_signal(int pid, int signal_number) {
 #if defined(_WIN32)
-  HANDLE handle = OpenProcess(signal_number == 0 ? SYNCHRONIZE : PROCESS_TERMINATE, FALSE, (DWORD)pid);
+  HANDLE handle = OpenProcess(signal_number == 0 ? SYNCHRONIZE
+                                                : (PROCESS_TERMINATE | SYNCHRONIZE),
+                              FALSE, (DWORD)pid);
   if (handle == NULL) {
     /* Node reports an inaccessible process as EPERM and a vanished one as
      * ESRCH. `OpenProcess` fails with ACCESS_DENIED for the former and with an
@@ -243,9 +245,20 @@ int xt_process_send_signal(int pid, int signal_number) {
      * caller that ignores "already gone" treat a finished child as a failure. */
     return GetLastError() == ERROR_ACCESS_DENIED ? EPERM : ESRCH;
   }
-  if (signal_number != 0 && !TerminateProcess(handle, 1)) {
+  /* A terminated process object stays addressable by its pid while any handle
+   * to it is open (the spawn job's wait handle keeps it alive), so a just-reaped
+   * child still opens. `TerminateProcess` then fails and used to surface as
+   * EINVAL, intermittently depending on whether Windows had released the pid
+   * yet. Wait on the handle first to report an exited process as ESRCH. */
+  if (WaitForSingleObject(handle, 0) == WAIT_OBJECT_0) {
     CloseHandle(handle);
-    return EINVAL;
+    return ESRCH;
+  }
+  if (signal_number != 0 && !TerminateProcess(handle, 1)) {
+    /* The process may exit between the wait above and the call. */
+    int failure = WaitForSingleObject(handle, 0) == WAIT_OBJECT_0 ? ESRCH : EINVAL;
+    CloseHandle(handle);
+    return failure;
   }
   CloseHandle(handle);
   return 0;

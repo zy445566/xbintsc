@@ -516,6 +516,9 @@ xt_value xt_gui_window_proto(void) {
   define_method(proto, "hitTest", (void *)win_hit_test);
   define_method(proto, "sendEvent", (void *)xt_gui_window_send_event);
   define_method(proto, "stats", (void *)win_stats);
+  define_method(proto, "capture", (void *)xt_gui_window_capture);
+  define_method(proto, "capturePixels", (void *)xt_gui_window_capture_pixels);
+  define_method(proto, "captureFrames", (void *)xt_gui_window_capture_frames);
   /* The browser surface a page written for a real page expects (`innerWidth`,
    * `setTimeout`, `navigator`, `matchMedia`, …) lives in `browser.cpp`. */
   xt_browser_install_window(proto);

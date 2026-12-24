@@ -21,7 +21,8 @@ run();                                 // 驱动主循环，直到所有窗口�
 窗口句柄上已实现的方法：`setTitle` / `setSize` / `loadHTML` /
 `getHTML` / `setBackground` / `close` / `isOpen` / `on` / `off`，以及
 `driver()`——它报告当前使用的 SDL_GPU 后端（`"vulkan"`、`"direct3d12"`、
-`"metal"` 等，由 SDL 挑选设备支持的最佳后端）。同时也提供 Web 写法：
+`"metal"` 等，由 SDL 挑选设备支持的最佳后端）。`capture` / `capturePixels` /
+`captureFrames` 见[窗口截图与连续帧](#窗口截图与连续帧)。同时也提供 Web 写法：
 `addEventListener` / `removeEventListener` 接受标准的选项对象（`capture`、
 `once`、`passive`、`signal`），`closed` getter 对应 `isOpen()`，因此按浏览器
 API 编写的文档可以原样运行。
@@ -223,6 +224,44 @@ win.on("keydown", (e) => console.log(e.key, e.code, e.ctrlKey, e.shiftKey));
 | `data` | composition | 预编辑文本（`compositionstart`/`update`/`end`） |
 | `text` | `textInput` | IME/键盘布局实际产生的文本 |
 | `target` | pointer、wheel | 该点下最深的元素，表示为类 CSS 描述符（`div#main.card`），可能缺省 |
+
+## 窗口截图与连续帧
+
+窗口句柄可以返回当前页面的像素，不需要让窗口可见或抢到前台：
+
+```ts
+const png = await win.capture();             // PNG 文件字节（ArrayBuffer）
+const shot = await win.capturePixels();      // { width, height, format, data }
+const stream = win.captureFrames({ fps: 30 });
+const reader = stream.getReader();
+const { value: frame } = await reader.read();
+await reader.cancel();
+```
+
+- `capture()` 兑现为包含 PNG 的 `ArrayBuffer`。`capturePixels()` 兑现为
+  `{ width, height, format: "rgba8", data: ArrayBuffer }`。两者都取调用之后第一个
+  完整渲染的帧：调用前的 DOM 修改会包含在画面里；在动画回调里发起的请求在该回调
+  结束后处理，不会重入渲染器。隐藏、最小化或被遮挡的窗口使用同一路径；截图不会
+  显示、抬起或聚焦窗口。
+- 尺寸是页面视口的物理像素。截图返回窗口会显示的 RGBA8 画面，不包含系统标题栏、
+  边框、鼠标指针或音频。像素从左上角开始逐行排列，行间没有填充；颜色按 sRGB 编码，
+  alpha 不做预乘。PNG 使用的就是这份像素。引擎能把受支持 GPU 后端使用的 8 位
+  RGBA/BGRA 窗口目标规范化；后端没有可读取的目标时会明确拒绝请求。
+- 每个结果都拥有自己的 `ArrayBuffer`；之后的帧、缓冲区复用和关闭窗口都不会改变
+  已经返回的字节。并发请求各自得到一份副本。窗口已关闭、GPU 不可用或渲染失败时
+  Promise 拒绝，而不会返回上一帧或空帧。
+- `captureFrames({ fps })` 返回拉取驱动的 `ReadableStream`，不是 `MediaStream`。
+  每个值是原始 `rgba8` 帧，字段与 `capturePixels()` 相同，另有 `timestamp`
+  （毫秒，与 `requestAnimationFrame` 使用同一时钟）和每条流递增的 `sequence`。
+  `fps` 默认 30，是相邻帧之间的最小间隔，并不保证帧率。一次 `read()` 只请求一帧，
+  所以慢消费者跳过时间，不会积压队列。`reader.cancel()` 停止取帧但不关闭窗口；
+  关闭窗口会让仍在使用的流报错。它供视频编码器或管道消费，本身不是已编码的视频格式。
+
+截图使用 GUI 合成器的同一份绘制结果，所以文字、CSS、图片、Canvas 2D、WebGL 和视频帧
+与屏幕内容一致。请求会为静止窗口或隐藏窗口安排一帧，页面没有调用 `run()` 也能完成。
+下载由 GPU fence 保护，再由帧泵收取，因此编码器读帧时窗口仍能继续动画。没有截图或
+取帧请求时不会分配离屏目标，正常呈现路径保持不变。隐藏窗口没有第一次交换链呈现，
+所以现在会在首帧合成完成后发出 `ready`。
 
 ## 诊断
 

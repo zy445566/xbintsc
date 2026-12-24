@@ -20,7 +20,8 @@ run();                                 // drives the main loop until all windows
 Methods implemented on a window handle: `setTitle` / `setSize` / `loadHTML` /
 `getHTML` / `setBackground` / `close` / `isOpen` / `on` / `off`, plus `driver()`,
 which reports the SDL_GPU backend in use (`"vulkan"`, `"direct3d12"`, `"metal"`,
-… — SDL picks the best one the device supports). The Web spellings are available
+… — SDL picks the best one the device supports), plus `capture` / `capturePixels` /
+`captureFrames` (see [Window capture](#window-capture)). The Web spellings are available
 too: `addEventListener` / `removeEventListener` take the standard options bag
 (`capture`, `once`, `passive`, `signal`), and `closed` mirrors `isOpen()`, so a
 document written against the browser API runs unchanged.
@@ -255,6 +256,53 @@ bubbles from the focused element or `<body>`, before the window listeners run.
 | `data` | composition | pre-edit text (`compositionstart`/`update`/`end`) |
 | `text` | `textInput` | the text an IME/keyboard layout produced |
 | `target` | pointer, wheel | deepest element under the point as a CSS-like descriptor (`div#main.card`), or absent |
+
+## Window capture
+
+A window handle can return its current page as pixels without making the window
+visible or bringing it to the foreground:
+
+```ts
+const png = await win.capture();             // PNG file bytes as ArrayBuffer
+const shot = await win.capturePixels();      // { width, height, format, data }
+const stream = win.captureFrames({ fps: 30 });
+const reader = stream.getReader();
+const { value: frame } = await reader.read();
+await reader.cancel();
+```
+
+- `capture()` resolves to an `ArrayBuffer` containing a PNG. `capturePixels()` resolves to
+  `{ width, height, format: "rgba8", data: ArrayBuffer }`. Both resolve for the first
+  complete frame rendered after the call: DOM changes made before the call are included,
+  and a call from an animation callback is served after that callback rather than
+  re-entering the renderer. A hidden, minimized or occluded window uses the same path;
+  taking a picture never shows, raises or focuses it.
+- Sizes are physical pixels of the page viewport. Capture returns the RGBA8 image the
+  window would display, with no system title bar, border, pointer or audio. The pixels
+  are row-major from the top-left with no row padding, sRGB-encoded, with straight
+  (non-premultiplied) alpha. PNG output uses exactly these pixels. The engine can
+  normalise the 8-bit RGBA/BGRA window targets it uses on the supported GPU backends;
+  a backend without such a readable target rejects the request explicitly.
+- Each result owns its `ArrayBuffer`; later frames, buffer reuse and closing the window
+  cannot change bytes already returned. Concurrent requests each receive their own copy.
+  A closed window, unavailable GPU or failed render rejects the promise instead of
+  returning a stale or empty frame.
+- `captureFrames({ fps })` returns a pull-driven `ReadableStream`, not a `MediaStream`.
+  Each value is a raw `rgba8` frame with the same fields as `capturePixels()` plus
+  `timestamp` (milliseconds on the same clock as `requestAnimationFrame`) and a
+  per-stream, incrementing `sequence`. `fps` defaults to 30 and is the minimum interval
+  between frames, not a promised rate. A `read()` asks for one frame, so a slow consumer
+  skips time instead of accumulating a queue. `reader.cancel()` stops capture without
+  closing the window; window closing errors a live stream. This is a source for a video
+  encoder or pipe, not an encoded video format.
+
+Capture is part of the GUI compositor, so text, CSS, images, Canvas 2D, WebGL and video
+frames have the same contents as on screen. The request schedules a frame for a static
+or hidden window, including pages that never call `run()`. The download runs behind a
+GPU fence and is collected by the frame pump, so an encoder can read frames while the
+window continues to animate. Without capture or stream requests no offscreen target is
+allocated and the normal presentation path is unchanged. A hidden window now emits
+`ready` after its first composed frame, because it has no first swapchain presentation.
 
 ## Diagnostics
 

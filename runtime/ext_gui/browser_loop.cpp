@@ -75,8 +75,14 @@ xt_value browser_tick(xt_value self, xt_value env, int32_t argc, xt_value *argv)
   if (record == NULL || !record->open) return XT_UNDEFINED;
   xt_gui_pump_events();
   xt_gui_render_window(record);
+  /* The page pump has no `run()` loop rendering every window. Service finished
+   * downloads and give other capture-owning windows their requested frame. */
+  xt_gui_capture_poll_all();
+  xt_gui_capture_pump_others(record);
   xt_promise_report_unhandled();
-  if (record->open && !record->animation_frames.empty()) arm_tick();
+  if ((record->open && !record->animation_frames.empty()) || xt_gui_capture_has_work()) {
+    arm_tick();
+  }
   return XT_UNDEFINED;
 }
 

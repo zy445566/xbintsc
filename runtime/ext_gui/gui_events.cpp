@@ -310,7 +310,8 @@ void xt_gui_run_animation_frames(XtGuiWindow *win, double timestamp_ms) {
 }
 
 void xt_gui_render_window(XtGuiWindow *win) {
-  if (win == NULL || !win->open || win->window == NULL || g_device == NULL) return;
+  if (win == NULL || !win->open || (win->window == NULL && !win->headless) || g_device == NULL)
+    return;
   /* A finished download releases the one offscreen target before this frame
    * decides whether another capture may be rendered into it. */
   xt_gui_capture_poll(win);
@@ -377,7 +378,8 @@ void xt_gui_render_window(XtGuiWindow *win) {
   }
 
   /* Rebuild the geometry only when the document or viewport changed. */
-  bool can_paint = xt_gui_renderer_ensure(g_device, win->window);
+  bool can_paint = win->window != NULL ? xt_gui_renderer_ensure(g_device, win->window)
+                                       : xt_gui_renderer_ensure_offscreen(g_device);
   /* One command buffer for every upload this frame — geometry, glyph atlas,
    * image textures, video frames and canvas bitmaps — so K animated canvases
    * cost one submit, not K. */
@@ -397,8 +399,7 @@ void xt_gui_render_window(XtGuiWindow *win) {
       {
         xtgui::PerfScope upload_scope(&xtgui::g_perf_frame_ms.upload);
         xt_gui_geometry_upload(g_device, &win->geometry, list, &uploads);
-        float density = SDL_GetWindowPixelDensity(win->window);
-        float text_scale = density > 0.0f ? density : 1.0f;
+        float text_scale = xt_gui_window_pixel_density(win);
         xt_gui_text_upload(g_device, &win->text_geometry, list, text_scale, &uploads);
         xt_gui_image_upload(g_device, &win->image_geometry, list, text_scale, &uploads);
         xt_gui_build_runs(&win->geometry, &win->text_geometry, &win->image_geometry, list);
@@ -423,8 +424,7 @@ void xt_gui_render_window(XtGuiWindow *win) {
   /* No swapchain is needed for this pass: hidden, minimized and occluded
    * windows all get the same displayed page into the capture target. */
   {
-    float density = SDL_GetWindowPixelDensity(win->window);
-    if (density <= 0.0f) density = 1.0f;
+    float density = xt_gui_window_pixel_density(win);
     xt_gui_capture_render_frame(win, viewport_width, viewport_height, density);
   }
 
@@ -443,6 +443,17 @@ void xt_gui_render_window(XtGuiWindow *win) {
     return;
   }
   win->present_dirty = 0;
+
+  if (win->headless) {
+    /* A headless frame has no present target. Its prepared scene is enough to
+     * make the page ready; an explicit capture renders the same scene above. */
+    if (!win->ready) {
+      win->ready = 1;
+      xt_gui_emit(win, "ready");
+    }
+    xtgui::xt_perf_frame_end();
+    return;
+  }
 
   bool firstFrame = false;
   {
@@ -466,8 +477,7 @@ void xt_gui_render_window(XtGuiWindow *win) {
         win->present_deferred = 0;
         xtgui::g_perf_frame.presents += 1;
         if (can_paint) {
-          float density = SDL_GetWindowPixelDensity(win->window);
-          if (density <= 0.0f) density = 1.0f;
+          float density = xt_gui_window_pixel_density(win);
           xt_gui_renderer_draw(cmd, swapchain, win->background, &win->geometry,
                                &win->text_geometry, &win->image_geometry,
                                win->display_list, viewport_width, viewport_height, density);

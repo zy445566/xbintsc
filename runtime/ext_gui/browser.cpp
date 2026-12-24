@@ -100,9 +100,7 @@ xt_value win_device_pixel_ratio(xt_value self, xt_value env, int32_t argc, xt_va
   (void)argc;
   (void)argv;
   XtGuiWindow *win = xt_gui_window_from_this(self);
-  float density = 1.0f;
-  if (win != NULL && win->window != NULL) density = SDL_GetWindowPixelDensity(win->window);
-  return xt_number(density > 0.0f ? (double)density : 1.0);
+  return xt_number((double)xt_gui_window_pixel_density(win));
 }
 
 /** Timers are the runtime's own, so `window.setTimeout` and a bare

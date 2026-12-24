@@ -128,8 +128,10 @@ export const HB_LEAN_DEFINES = [
 /**
  * SDL subsystems the GUI engine never calls. Disabling them removes whole
  * translation units (joystick/gamepad/HIDAPI, haptics, sensors, camera, the
- * SDL_Render software blitter and the OpenGL/offscreen video drivers) from the
+ * SDL_Render software blitter and the OpenGL video drivers) from the
  * static archive. Audio, video, events, dialogs and SDL_GPU stay enabled.
+ * The offscreen video driver is kept: it is the displayless Vulkan backing for
+ * headless pages.
  */
 export const LEAN_SDL_OPTIONS = [
   "-DSDL_JOYSTICK=OFF",
@@ -139,8 +141,7 @@ export const LEAN_SDL_OPTIONS = [
   "-DSDL_RENDER=OFF",
   "-DSDL_OPENGL=OFF",
   "-DSDL_OPENGLES=OFF",
-  "-DSDL_OFFSCREEN=OFF",
+  "-DSDL_OFFSCREEN=ON",
   "-DSDL_HIDAPI=OFF",
   "-DSDL_DIALOG=ON",
 ];
-

@@ -74,8 +74,39 @@ Programmatic `setSize` settles the request and fires `resize` synchronously
 still sees the event; a later backend event for the same size is ignored.
 `createWindow(options)` honours more than the title and size:
 `{ title, width, height, highDensity, resizable, borderless, alwaysOnTop,
-hidden, fullscreen, x, y, opacity, maximized, minimized }` map to the matching
-SDL window flags/calls instead of being ignored.
+hidden, fullscreen, x, y, opacity, maximized, minimized, headless, pixelRatio }`
+map to the matching SDL window flags/calls or select a headless page instead
+of creating one.
+
+## Headless pages
+
+`createWindow({ headless: true, width, height, pixelRatio })` returns the normal
+window handle but creates no native window, GPU surface or swapchain. It does
+not need a desktop session or virtual display. SDL_GPU requires SDL's video
+subsystem to select a backend even when no window is wanted: the engine uses the
+normal video driver when one initializes, and otherwise falls back to SDL's
+windowless offscreen or dummy driver. The page still renders through an
+offscreen GPU target, so a usable Metal/Vulkan/D3D12 device is required; no
+software fallback is implied. A GPU failure still exits with status 77 for the
+autotools skip convention.
+
+This is different from a hidden window: `hidden: true` creates a native window
+that is not shown, while `headless: true` has no native window to show.
+Combining the two is rejected, as are window appearance options such as
+`borderless`, `fullscreen`, `x`, `opacity` or `minimized`; `highDensity` is
+ignored in headless mode. `width` and `height` are the CSS viewport and
+`pixelRatio` (default 1, valid range `(0, 16]`) is its fixed output scale.
+`devicePixelRatio`, screenshots and frame dimensions use that value. There is
+no per-display density to follow.
+
+Page methods (`loadHTML`, `setSize`, `document`, events, `sendEvent`,
+`capture`, `capturePixels`, `captureFrames`, `close`) work on the same handle.
+`setSize` resizes the viewport immediately because there is no window manager
+to negotiate with. Page focus and blur can still change `document.hasFocus()`,
+but they never raise an OS window. Native dialogs, pointer lock and operations
+that need a window have no native effect. Create the headless window before
+page code reads the bare global `window`: an implicit window is always a native
+one, and a later `headless: true` cannot turn it into a headless page.
 
 `window.confirm(message)` / `window.prompt(message, defaultValue)` never drop
 their arguments: with `XT_GUI_DIALOGS=1` and a live window they show a native
@@ -87,13 +118,19 @@ launching it does not flash a console window. That also means stdout/stderr go
 nowhere when it is started from Explorer; set `app.console: true` in
 `xbintsc.config.json` to keep the console subsystem (useful while debugging).
 
-A host without a usable GPU cannot run the GUI at all. When SDL cannot open a
-video driver or create a Metal/Vulkan/D3D12 device, the engine prints the reason
-and exits with status **77** — the autotools "skip" convention, so CI and scripts
-can tell "this machine has no GUI" from "the program failed". A window that
-cannot be opened after that (an SDL window or GPU-claim error) makes
+A host without a usable GPU cannot run a displayed, hidden or headless page.
+When SDL cannot open a video driver for a native window or create a
+Metal/Vulkan/D3D12 device, the engine prints the reason and exits with status
+**77** — the autotools "skip" convention, so CI and scripts can tell "this
+machine has no GUI" from "the program failed". A window that cannot be opened
+after that (an SDL window or GPU-claim error) makes
 `createWindow` throw a JavaScript `Error`; it no longer returns an `undefined`
 handle that fails a line later as `Cannot read properties of undefined`.
+
+If a headless process had to use an offscreen or dummy video driver, it cannot
+create a native window later in that process; create any native window first
+when a program needs both. On a host with a normal display driver the driver
+stays available, so that restriction does not apply.
 
 ## Browser globals
 

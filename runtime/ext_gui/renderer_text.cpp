@@ -172,7 +172,8 @@ void flushAtlas(SDL_GPUDevice *device, XtGuiUploadBatch *batch) {
   SDL_ReleaseGPUTransferBuffer(device, transfer);
 }
 
-SDL_GPUGraphicsPipeline *createTextPipeline(SDL_GPUDevice *device, SDL_Window *reference) {
+SDL_GPUGraphicsPipeline *createTextPipeline(SDL_GPUDevice *device,
+                                            SDL_GPUTextureFormat target_format) {
   const ShaderSource text_vs = selectShader(device, ShaderProgram::Text, false);
   const ShaderSource text_fs = selectShader(device, ShaderProgram::Text, true);
   if (!text_vs.valid() || !text_fs.valid()) return nullptr;
@@ -218,7 +219,7 @@ SDL_GPUGraphicsPipeline *createTextPipeline(SDL_GPUDevice *device, SDL_Window *r
 
   SDL_GPUColorTargetDescription color_target;
   memset(&color_target, 0, sizeof(color_target));
-  color_target.format = SDL_GetGPUSwapchainTextureFormat(device, reference);
+  color_target.format = target_format;
   color_target.blend_state.enable_blend = true;
   color_target.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
   color_target.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;

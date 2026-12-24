@@ -38,12 +38,29 @@ static xt_value win_set_title(xt_value self, xt_value env, int32_t argc, xt_valu
   return XT_UNDEFINED;
 }
 
+static void apply_window_size(XtGuiWindow *win, int width, int height) {
+  if (width <= 0 || height <= 0) return;
+  if (width == win->width && height == win->height) return;
+  win->width = width;
+  win->height = height;
+  if (win->document != NULL) win->document->restyle((float)width, (float)height);
+  win->geometry.dirty = 1;
+  win->present_dirty = 1;
+  xt_gui_emit(win, "resize");
+  xt_gui_media_lists_notify(win);
+}
+
 static xt_value win_set_size(xt_value self, xt_value env, int32_t argc, xt_value *argv) {
   (void)env;
   XtGuiWindow *win = xt_gui_window_from_this(self);
-  if (win != NULL && win->window != NULL && argc >= 2) {
+  if (win != NULL && win->open && argc >= 2) {
     int width = (int)xt_to_number(xt_arg(argc, argv, 0));
     int height = (int)xt_to_number(xt_arg(argc, argv, 1));
+    if (win->headless) {
+      apply_window_size(win, width, height);
+      return XT_UNDEFINED;
+    }
+    if (win->window == NULL) return XT_UNDEFINED;
     SDL_SetWindowSize(win->window, width, height);
     /* Settle the request with the window system (bounded by the backend's own
      * timeout). `innerWidth` already reads the live size, so a host that does
@@ -53,17 +70,7 @@ static xt_value win_set_size(xt_value self, xt_value env, int32_t argc, xt_value
     int actualWidth = width;
     int actualHeight = height;
     SDL_GetWindowSize(win->window, &actualWidth, &actualHeight);
-    if (actualWidth != win->width || actualHeight != win->height) {
-      win->width = actualWidth;
-      win->height = actualHeight;
-      if (win->document != NULL) {
-        win->document->restyle((float)win->width, (float)win->height);
-      }
-      win->geometry.dirty = 1;
-      win->present_dirty = 1;
-      xt_gui_emit(win, "resize");
-      xt_gui_media_lists_notify(win);
-    }
+    apply_window_size(win, actualWidth, actualHeight);
   }
   return XT_UNDEFINED;
 }

@@ -100,6 +100,11 @@ void xt_gui_upload_end(XtGuiUploadBatch *batch);
 /** Create the shared pipelines if needed. Returns false when the backend has no
  * shader format we support (the caller then skips geometry). */
 bool xt_gui_renderer_ensure(SDL_GPUDevice *device, SDL_Window *reference);
+/** Prepare the shared pipelines for a headless RGBA/BGRA target. An existing
+ * renderer keeps the format it was built for. */
+bool xt_gui_renderer_ensure_offscreen(SDL_GPUDevice *device);
+/** The colour format the renderer's pipelines target, or INVALID before init. */
+SDL_GPUTextureFormat xt_gui_renderer_target_format(void);
 /** Release the shared pipelines and the glyph atlas (after SDL_WaitForGPUIdle). */
 void xt_gui_renderer_destroy(SDL_GPUDevice *device);
 /** Release a window's vertex buffer (after SDL_WaitForGPUIdle). */

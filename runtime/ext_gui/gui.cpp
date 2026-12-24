@@ -17,6 +17,7 @@
 
 #include "image_api.h"
 #include "paint.h"
+#include "window_options.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,6 +27,12 @@ namespace guidev {
 
 SDL_GPUDevice *g_device = NULL;
 int g_sdl_initialized = 0;
+/** SDL's non-video core (timers used by the page clock) has been initialized. */
+int g_sdl_core_initialized = 0;
+/** Video was initialized with an offscreen or dummy driver only to satisfy
+ * SDL_GPU's backend selection. Those drivers have no real windows and cannot
+ * later back a native one. */
+int g_video_is_dummy = 0;
 int g_quit = 0;
 /** Set while `run()` owns the frame loop, so the browser frame pump in
  * `browser_loop.cpp` does not render the same window twice per tick. */
@@ -94,16 +101,18 @@ static void throw_gui_error(const char *message) {
   xt_throw(xt_error_ctor_by_name(xt_string_from_cstr("Error"), 1, &text));
 }
 
-static void ensure_init(void) {
-  if (g_sdl_initialized) return;
-  if (!SDL_Init(SDL_INIT_VIDEO)) {
-    fprintf(stderr, "xt_gui: SDL_Init failed: %s\n", SDL_GetError());
-    fprintf(stderr,
-            "xt_gui: the GUI extension needs a display (or a virtual one such as Xvfb); "
-            "exiting with status %d.\n",
-            kGuiUnavailableExit);
-    exit(kGuiUnavailableExit);
+static void ensure_sdl_core(void) {
+  if (!g_sdl_core_initialized) {
+    if (!SDL_Init(0)) {
+      fprintf(stderr, "xt_gui: SDL_Init failed: %s\n", SDL_GetError());
+      exit(kGuiUnavailableExit);
+    }
+    g_sdl_core_initialized = 1;
   }
+}
+
+static void ensure_gpu(void) {
+  if (g_device != NULL) return;
   /* Accept every shader format so the same code runs on Metal, Vulkan and
    * D3D12; the backend only needs the one it supports. The engine ships MSL,
    * SPIR-V and DXIL shaders accordingly, and picks the matching one in
@@ -123,13 +132,77 @@ static void ensure_init(void) {
             "this host does not provide a usable one. Exiting with status %d.\n",
             kGuiUnavailableExit);
     SDL_Quit();
+    g_sdl_core_initialized = 0;
     exit(kGuiUnavailableExit);
   }
   /* Registered only once a window can exist: a failed init has nothing to
    * mark, and a caller that cannot retry never needs a second provider. */
   xt_gc_register_root_provider(xt_gui_gc_scan_roots);
   xt_gui_install_error_handlers();
+}
+
+static void ensure_video(void) {
+  if (g_sdl_initialized) {
+    if (g_video_is_dummy) {
+      fprintf(stderr,
+              "xt_gui: this process started headless without a display driver and cannot "
+              "create a native window afterwards. Exiting with status %d.\n",
+              kGuiUnavailableExit);
+      exit(kGuiUnavailableExit);
+    }
+    return;
+  }
+  ensure_sdl_core();
+  if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
+    fprintf(stderr, "xt_gui: SDL_InitSubSystem(VIDEO) failed: %s\n", SDL_GetError());
+    fprintf(stderr,
+            "xt_gui: a displayed or hidden native window needs a display (or a virtual one such "
+            "as Xvfb); use createWindow({ headless: true }) to run without one. Exiting with "
+            "status %d.\n",
+            kGuiUnavailableExit);
+    exit(kGuiUnavailableExit);
+  }
   g_sdl_initialized = 1;
+  ensure_gpu();
+}
+
+/** SDL_GPU requires SDL's video subsystem to exist, even for an offscreen
+ * device. A headless process first tries the normal driver, then falls back to
+ * SDL's offscreen/dummy drivers, which need no display and create no windows. */
+static void ensure_headless_video(void) {
+  if (g_sdl_initialized) {
+    ensure_gpu();
+    return;
+  }
+  ensure_sdl_core();
+  if (SDL_InitSubSystem(SDL_INIT_VIDEO)) {
+    g_sdl_initialized = 1;
+  } else {
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+    /* The offscreen driver supports Vulkan without a surface. The dummy driver
+     * is the last resort for backends (D3D12/Metal) that do not need a Vulkan
+     * loader. */
+    bool started = false;
+    for (const char *driver : {"offscreen", "dummy"}) {
+      SDL_QuitSubSystem(SDL_INIT_VIDEO);
+      SDL_SetHintWithPriority(SDL_HINT_VIDEO_DRIVER, driver, SDL_HINT_OVERRIDE);
+      if (SDL_InitSubSystem(SDL_INIT_VIDEO)) {
+        started = true;
+        break;
+      }
+    }
+    if (!started) {
+      fprintf(stderr, "xt_gui: SDL could not start a headless video driver: %s\n",
+              SDL_GetError());
+      exit(kGuiUnavailableExit);
+    }
+    g_sdl_initialized = 1;
+  }
+  const char *driver = SDL_GetCurrentVideoDriver();
+  if (driver != NULL && (strcmp(driver, "dummy") == 0 || strcmp(driver, "offscreen") == 0)) {
+    g_video_is_dummy = 1;
+  }
+  ensure_gpu();
 }
 
 /* -- window lookup -------------------------------------------------------- */
@@ -200,43 +273,47 @@ void xt_gui_window_viewport(XtGuiWindow *win, float *width, float *height) {
   if (height != NULL) *height = (float)h;
 }
 
+float xt_gui_window_pixel_density(XtGuiWindow *win) {
+  if (win == NULL) return 1.0f;
+  if (win->headless) return win->pixel_ratio > 0.0f ? win->pixel_ratio : 1.0f;
+  if (win->window == NULL) return 1.0f;
+  const float density = SDL_GetWindowPixelDensity(win->window);
+  return density > 0.0f ? density : 1.0f;
+}
+
 /* -- createWindow(options) ------------------------------------------------ */
-
-static const char *xt_gui_string_or(xt_value value, const char *fallback) {
-  if (!XT_IS_STRING(value)) return fallback;
-  return xt_string_data(value);
-}
-
-static int xt_gui_int_or(xt_value value, int fallback) {
-  if (!XT_IS_NUMBER(value)) return fallback;
-  return (int)xt_to_number(value);
-}
 
 /* Build (and record) one window. Shared by `createWindow` and the implicit
  * window a page written against `window`/`document` gets on first access. */
 static XtGuiWindow *create_window_record(const char *title, int width, int height,
-                                         bool high_density, SDL_WindowFlags extra_flags) {
+                                         bool high_density, SDL_WindowFlags extra_flags,
+                                         bool headless = false, float pixel_ratio = 1.0f) {
   if (g_window_count >= XT_GUI_MAX_WINDOWS) {
     fprintf(stderr, "xt_gui: too many windows (max %d)\n", XT_GUI_MAX_WINDOWS);
     return NULL;
   }
-  SDL_WindowFlags flags = extra_flags;
-  if (high_density) flags |= SDL_WINDOW_HIGH_PIXEL_DENSITY;
-  SDL_Window *window = SDL_CreateWindow(title, width, height, flags);
-  if (window == NULL) {
-    fprintf(stderr, "xt_gui: SDL_CreateWindow failed: %s\n", SDL_GetError());
-    return NULL;
+  SDL_Window *window = NULL;
+  if (!headless) {
+    SDL_WindowFlags flags = extra_flags;
+    if (high_density) flags |= SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    window = SDL_CreateWindow(title, width, height, flags);
+    if (window == NULL) {
+      fprintf(stderr, "xt_gui: SDL_CreateWindow failed: %s\n", SDL_GetError());
+      return NULL;
+    }
+    if (!SDL_ClaimWindowForGPUDevice(g_device, window)) {
+      fprintf(stderr, "xt_gui: SDL_ClaimWindowForGPUDevice failed: %s\n", SDL_GetError());
+      SDL_DestroyWindow(window);
+      return NULL;
+    }
+    if (const XtImageApi *images = xt_image_api()) images->apply_icon(window);
   }
-  if (!SDL_ClaimWindowForGPUDevice(g_device, window)) {
-    fprintf(stderr, "xt_gui: SDL_ClaimWindowForGPUDevice failed: %s\n", SDL_GetError());
-    SDL_DestroyWindow(window);
-    return NULL;
-  }
-  if (const XtImageApi *images = xt_image_api()) images->apply_icon(window);
 
   int index = g_window_count++;
   XtGuiWindow *record = &g_windows[index];
   record->window = window;
+  record->headless = headless;
+  record->pixel_ratio = pixel_ratio;
   record->open = 1;
   record->ready = 0;
   record->present_dirty = 1;
@@ -295,7 +372,13 @@ xt_value xt_gui_ensure_window(void) {
   for (int i = g_window_count - 1; i >= 0; i--) {
     if (g_windows[i].open) return g_windows[i].object;
   }
-  ensure_init();
+  if (g_video_is_dummy) {
+    throw_gui_error(
+        "xbintsc gui: this process started headless without a display driver; close it and "
+        "create any native window first");
+    return XT_UNDEFINED;
+  }
+  ensure_video();
   XtGuiWindow *record =
       create_window_record("xbintsc gui", 800, 600, true, SDL_WINDOW_RESIZABLE);
   if (record == NULL) {
@@ -307,55 +390,28 @@ xt_value xt_gui_ensure_window(void) {
 }
 
 extern "C" xt_value xt_gui_create_window(int32_t argc, xt_value *argv) {
-  ensure_init();
-
-  const char *title = "xbintsc gui";
-  int width = 800;
-  int height = 600;
-  bool high_density = true;
-  SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE;
-  bool has_x = false;
-  bool has_y = false;
-  bool has_opacity = false;
-  int x = 0;
-  int y = 0;
-  float opacity = 1.0f;
-  bool maximized = false;
-  bool minimized = false;
-  auto option_bool = [](xt_value options, const char *name, bool fallback) {
-    xt_value value = xt_object_get_cstr(options, name);
-    return XT_IS_BOOL(value) ? (xt_truthy(value) != 0) : fallback;
-  };
-  auto option_number = [](xt_value options, const char *name, bool *present, double fallback) {
-    xt_value value = xt_object_get_cstr(options, name);
-    if (!XT_IS_NUMBER(value)) return fallback;
-    *present = true;
-    return xt_to_number(value);
-  };
-  xt_value options = xt_arg(argc, argv, 0);
-  if (XT_IS_OBJECT(options)) {
-    title = xt_gui_string_or(xt_object_get_cstr(options, "title"), title);
-    width = xt_gui_int_or(xt_object_get_cstr(options, "width"), width);
-    height = xt_gui_int_or(xt_object_get_cstr(options, "height"), height);
-    xt_value density = xt_object_get_cstr(options, "highDensity");
-    if (!XT_IS_UNDEFINED(density)) high_density = xt_truthy(density);
-    /* Window flags and placement: the rest of the options object used to be
-     * ignored, which made `{ resizable: false }` or `{ borderless: true }`
-     * silently open a plain window. */
-    if (!option_bool(options, "resizable", true)) flags &= ~SDL_WINDOW_RESIZABLE;
-    if (option_bool(options, "borderless", false)) flags |= SDL_WINDOW_BORDERLESS;
-    if (option_bool(options, "alwaysOnTop", false)) flags |= SDL_WINDOW_ALWAYS_ON_TOP;
-    if (option_bool(options, "hidden", false)) flags |= SDL_WINDOW_HIDDEN;
-    if (option_bool(options, "fullscreen", false)) flags |= SDL_WINDOW_FULLSCREEN;
-    x = (int)option_number(options, "x", &has_x, 0);
-    y = (int)option_number(options, "y", &has_y, 0);
-    opacity = (float)option_number(options, "opacity", &has_opacity, 1.0);
-    maximized = option_bool(options, "maximized", false);
-    minimized = option_bool(options, "minimized", false);
-  } else if (XT_IS_STRING(options)) {
-    title = xt_string_data(options);
-    width = xt_gui_int_or(xt_arg(argc, argv, 1), width);
-    height = xt_gui_int_or(xt_arg(argc, argv, 2), height);
+  XtGuiWindowOptions opts;
+  if (!xt_gui_parse_window_options(argc, argv, &opts)) {
+    throw_gui_error(opts.error.c_str());
+    return XT_UNDEFINED;
+  }
+  if (opts.headless) {
+    if (g_implicit_window != 0) {
+      throw_gui_error(
+          "xbintsc gui: a native window was created implicitly by reading window before "
+          "createWindow; call createWindow({ headless: true }) before touching the page "
+          "globals");
+      return XT_UNDEFINED;
+    }
+    ensure_headless_video();
+  } else {
+    if (g_video_is_dummy) {
+      throw_gui_error(
+          "xbintsc gui: this process started headless without a display driver and cannot "
+          "create a native window afterwards");
+      return XT_UNDEFINED;
+    }
+    ensure_video();
   }
 
   /* A global (`window.innerWidth` while the page's modules initialize) already
@@ -364,8 +420,8 @@ extern "C" xt_value xt_gui_create_window(int32_t argc, xt_value *argv) {
   if (g_implicit_window != 0) {
     g_implicit_window = 0;
     XtGuiWindow *record = &g_windows[0];
-    SDL_SetWindowTitle(record->window, title);
-    SDL_SetWindowSize(record->window, width, height);
+    SDL_SetWindowTitle(record->window, opts.title);
+    SDL_SetWindowSize(record->window, opts.width, opts.height);
     /* `SDL_SetWindowSize` only *requests* the new size. The X11 and Wayland
      * backends send the request and learn the result from the server's resize
      * event, so until that event is pumped `SDL_GetWindowSize` still reports
@@ -375,21 +431,29 @@ extern "C" xt_value xt_gui_create_window(int32_t argc, xt_value *argv) {
      * flake that CI saw under Xvfb. Settle the request here; the call is
      * bounded by the backend's own timeout (100 ms on X11). */
     SDL_SyncWindow(record->window);
-    record->width = width;
-    record->height = height;
+    record->width = opts.width;
+    record->height = opts.height;
     return record->object;
   }
 
-  XtGuiWindow *record = create_window_record(title, width, height, high_density, flags);
+  XtGuiWindow *record = create_window_record(
+      opts.title, opts.width, opts.height, opts.high_density, opts.flags, opts.headless,
+      opts.pixel_ratio);
   if (record == NULL) {
-    throw_gui_error("xbintsc gui: could not open a window (see the diagnostic above)");
+    throw_gui_error(opts.headless
+                        ? "xbintsc gui: could not create a headless page (see the diagnostic above)"
+                        : "xbintsc gui: could not open a window (see the diagnostic above)");
     return XT_UNDEFINED;
   }
-  if (has_x || has_y) SDL_SetWindowPosition(record->window, has_x ? x : SDL_WINDOWPOS_CENTERED,
-                                            has_y ? y : SDL_WINDOWPOS_CENTERED);
-  if (has_opacity) SDL_SetWindowOpacity(record->window, opacity);
-  if (maximized) SDL_MaximizeWindow(record->window);
-  if (minimized) SDL_MinimizeWindow(record->window);
+  if (!opts.headless) {
+    if (opts.has_x || opts.has_y) {
+      SDL_SetWindowPosition(record->window, opts.has_x ? opts.x : SDL_WINDOWPOS_CENTERED,
+                            opts.has_y ? opts.y : SDL_WINDOWPOS_CENTERED);
+    }
+    if (opts.has_opacity) SDL_SetWindowOpacity(record->window, opts.opacity);
+    if (opts.maximized) SDL_MaximizeWindow(record->window);
+    if (opts.minimized) SDL_MinimizeWindow(record->window);
+  }
   return record->object;
 }
 
@@ -402,88 +466,10 @@ extern "C" xt_value xt_gui_create_window(int32_t argc, xt_value *argv) {
 extern "C" int xt_gui_run_active(void) { return g_run_active; }
 
 extern "C" void xt_gui_pump_events(void) {
+  if (!g_sdl_initialized) return;
   SDL_Event event;
   while (SDL_PollEvent(&event)) handle_event(&event);
 }
-
-namespace {
-
-/** True while at least one window is still open (the loop's exit condition). */
-bool any_window_open() {
-  for (int i = 0; i < g_window_count; i++) {
-    if (g_windows[i].open) return true;
-  }
-  return false;
-}
-
-/**
- * The frame period `run()` paces to, in milliseconds; 0 means "uncapped" and
- * restores the old busy loop.
- *
- * `XT_GUI_FRAME_MS` overrides: `0` disables pacing (tests/benchmarks that want
- * the historical behaviour), a positive value fixes the period. Otherwise the
- * loop follows the display refresh rate of the newest open window, falling back
- * to 60 Hz when the backend cannot report a mode. Cached on first use: the
- * period is a property of the session, not of a frame.
- */
-double run_frame_period_ms() {
-  static double cached = -1.0;
-  if (cached >= 0.0) return cached;
-  const char *env = SDL_getenv("XT_GUI_FRAME_MS");
-  if (env != NULL && env[0] != '\0') {
-    const double requested = SDL_atof(env);
-    if (!(requested > 0.0)) {
-      cached = 0.0;
-    } else if (requested < 1.0) {
-      cached = 1.0;
-    } else if (requested > 1000.0) {
-      cached = 1000.0;
-    } else {
-      cached = requested;
-    }
-    return cached;
-  }
-  float refresh = 0.0f;
-  for (int i = g_window_count - 1; i >= 0; i--) {
-    if (!g_windows[i].open || g_windows[i].window == NULL) continue;
-    const SDL_DisplayMode *mode =
-        SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(g_windows[i].window));
-    if (mode != NULL && mode->refresh_rate > refresh) refresh = mode->refresh_rate;
-  }
-  cached = refresh > 0.0f ? 1000.0 / (double)refresh : 1000.0 / 60.0;
-  return cached;
-}
-
-/**
- * Block until `deadline_ns`, still dispatching SDL events and servicing the
- * runtime's timers/microtasks.
- *
- * The old loop ran `SDL_Delay(1)` between frames and drained rAF callbacks on
- * every iteration: a page that drives itself ran its logic, WebGL recording and
- * DOM updates hundreds of times per second (and the GPU was asked to render
- * frames the compositor never showed). This wait makes the loop behave like a
- * browser's vsync tick: the page gets one frame per display refresh, and the
- * CPU sleeps instead of spinning. Slices cap the timer/input latency at 4 ms.
- */
-void wait_for_frame(uint64_t deadline_ns) {
-  for (;;) {
-    if (g_quit || !any_window_open()) return;
-    const uint64_t now = SDL_GetTicksNS();
-    if (now >= deadline_ns) return;
-    uint64_t remaining_ms = (deadline_ns - now) / 1000000ull;
-    if (remaining_ms > 4) remaining_ms = 4;
-    SDL_Event event;
-    if (SDL_WaitEventTimeout(&event, (Sint32)remaining_ms)) {
-      handle_event(&event);
-      while (SDL_PollEvent(&event)) handle_event(&event);
-    }
-    xt_loop_poll(0);
-    xt_drain_microtasks();
-    xt_promise_report_unhandled();
-  }
-}
-
-}  // namespace
 
 extern "C" xt_value xt_gui_run(int32_t argc, xt_value *argv) {
   (void)argc;
@@ -495,22 +481,24 @@ extern "C" xt_value xt_gui_run(int32_t argc, xt_value *argv) {
     deadline = SDL_GetTicks() + (Uint64)SDL_atoi(autoclose);
   }
   g_run_active = 1;
-  const double period_ms = run_frame_period_ms();
+  const double period_ms = xt_gui_run_frame_period_ms();
   uint64_t next_frame_ns = 0;
   while (!g_quit) {
     /* Wait for the display refresh before starting the next frame. The first
      * frame runs immediately. A frame that overran its slot does not make the
      * next one wait: `next_frame_ns` is clamped to now below. */
     if (period_ms > 0.0 && next_frame_ns != 0) {
-      wait_for_frame(next_frame_ns);
+      xt_gui_wait_for_frame(next_frame_ns);
       if (g_quit) break;
     }
     const uint64_t frame_start_ns = SDL_GetTicksNS();
-    SDL_Event event;
     int had_event = 0;
-    while (SDL_PollEvent(&event)) {
-      had_event = 1;
-      handle_event(&event);
+    if (g_sdl_initialized) {
+      SDL_Event event;
+      while (SDL_PollEvent(&event)) {
+        had_event = 1;
+        handle_event(&event);
+      }
     }
 
     int open = 0;
@@ -559,9 +547,11 @@ extern "C" xt_value xt_gui_run(int32_t argc, xt_value *argv) {
    * subsystem; otherwise a still-live AudioMixer's destructor runs after
    * `SDL_Quit` and touches freed SDL state. */
   xt_gui_audio_shutdown();
-  if (g_sdl_initialized) {
+  if (g_sdl_core_initialized || g_sdl_initialized) {
     SDL_Quit();
     g_sdl_initialized = 0;
+    g_sdl_core_initialized = 0;
+    g_video_is_dummy = 0;
   }
   /* Drop the decoded-image caches (including parsed SVG documents) now that
    * the GPU textures that referenced them are gone. */

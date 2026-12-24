@@ -311,6 +311,9 @@ void xt_gui_run_animation_frames(XtGuiWindow *win, double timestamp_ms) {
 
 void xt_gui_render_window(XtGuiWindow *win) {
   if (win == NULL || !win->open || win->window == NULL || g_device == NULL) return;
+  /* A finished download releases the one offscreen target before this frame
+   * decides whether another capture may be rendered into it. */
+  xt_gui_capture_poll(win);
   xtgui::xt_perf_frame_begin();
   /* The events were dispatched before the frame began. A redraw the window
    * system asked for is charged to `exposes` once this frame actually presents
@@ -417,6 +420,14 @@ void xt_gui_render_window(XtGuiWindow *win) {
   const bool webgl_live = webgl != nullptr && webgl->submit_all();
   if (uploaded || webgl_live) win->present_dirty = 1;
 
+  /* No swapchain is needed for this pass: hidden, minimized and occluded
+   * windows all get the same displayed page into the capture target. */
+  {
+    float density = SDL_GetWindowPixelDensity(win->window);
+    if (density <= 0.0f) density = 1.0f;
+    xt_gui_capture_render_frame(win, viewport_width, viewport_height, density);
+  }
+
   /* Present only when something happened. A static document otherwise burned a
    * swapchain acquire and a full-scene draw every frame. `XT_GUI_ALWAYS_PRESENT`
    * forces the old behaviour for debugging a missed invalidation. */
@@ -425,7 +436,8 @@ void xt_gui_render_window(XtGuiWindow *win) {
     const char *value = SDL_getenv("XT_GUI_ALWAYS_PRESENT");
     always_present = (value != nullptr && value[0] != '\0' && strcmp(value, "0") != 0) ? 1 : 0;
   }
-  if (win->ready && win->present_dirty == 0 && always_present == 0) {
+  const bool capture_wanted = xt_gui_capture_wants_frame(win) != 0;
+  if (win->ready && win->present_dirty == 0 && always_present == 0 && !capture_wanted) {
     xtgui::g_perf_frame.skippedFrames += 1;
     xtgui::xt_perf_frame_end();
     return;
@@ -501,5 +513,13 @@ void xt_gui_render_window(XtGuiWindow *win) {
   /* The first presented frame marks the window ready. Emitting after the
    * submit lets a `ready` handler safely close/destroy the window. */
   if (firstFrame) xt_gui_emit(win, "ready");
+  /* A hidden window never gets a swapchain image to present. Its page is
+   * nevertheless composed and can now be captured, so waiting for `ready`
+   * must not deadlock the one program that uses it without showing a window. */
+  if (!win->ready && win->window != NULL &&
+      (SDL_GetWindowFlags(win->window) & SDL_WINDOW_HIDDEN) != 0) {
+    win->ready = 1;
+    xt_gui_emit(win, "ready");
+  }
   xtgui::xt_perf_frame_end();
 }

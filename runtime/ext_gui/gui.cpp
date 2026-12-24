@@ -72,6 +72,7 @@ static void xt_gui_gc_scan_roots(void) {
     for (const XtGuiAnimationFrame &frame : win.running_frames) xt_gc_mark_value(frame.fn);
     for (const xt_value list : win.media_lists) xt_gc_mark_value(list);
   }
+  xt_gui_capture_gc_scan();
 }
 
 /* -- initialisation ------------------------------------------------------- */
@@ -165,6 +166,7 @@ XtGuiWindow *xt_gui_primary_window(void) {
 void xt_gui_quit_window(XtGuiWindow *win) {
   if (win == NULL || !win->open) return;
   win->open = 0;
+  xt_gui_capture_shutdown(win);
   xt_gui_emit(win, "close");
   win->animation_frames.clear();
   win->media_lists.clear();
@@ -240,6 +242,7 @@ static XtGuiWindow *create_window_record(const char *title, int width, int heigh
   record->present_dirty = 1;
   record->expose_pending = 0;
   record->present_deferred = 0;
+  record->capture = nullptr;
   record->sync_dirty = 1;
   record->pointer_lock_node = nullptr;
   record->width = width;
@@ -516,6 +519,7 @@ extern "C" xt_value xt_gui_run(int32_t argc, xt_value *argv) {
       open++;
       xt_gui_render_window(&g_windows[i]);
     }
+    xt_gui_capture_poll_all();
     if (open == 0) break;
 
     /* Let sockets, timers and promise continuations make progress between

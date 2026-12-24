@@ -155,6 +155,8 @@ struct XtGuiMediaEntry {
   uint64_t rendered_generation = 0;
 };
 
+struct XtGuiCapture;
+
 /* One live window. `object` is the JavaScript-visible handle; the record is
  * addressed from it through the hidden `__xt_gui_index` property. */
 struct XtGuiWindow {
@@ -252,6 +254,8 @@ struct XtGuiWindow {
    * mark it. Empty except while `xt_gui_run_animation_frames` runs. */
   std::vector<XtGuiAnimationFrame> running_frames;
   int next_animation_frame_id = 1;
+  /** Window capture requests, stream handles and in-flight GPU readback. */
+  XtGuiCapture *capture = nullptr;
 };
 
 /** Resolve a window handle (`this`) to its record, or NULL for a foreign value. */
@@ -376,6 +380,36 @@ void xt_gui_focus_step(XtGuiWindow *win, bool forward);
 void xt_gui_form_submit_request(XtGuiWindow *win, xtgui::Node *form, xtgui::Node *submitter);
 /** Reset every control in a `<form>` to its default value/checked state. */
 void xt_gui_form_reset(XtGuiWindow *win, xtgui::Node *form);
+
+/* -- window capture (`window_capture.cpp`) ------------------------------- */
+
+/** Queued capture work or an in-flight download needs the frame pump to keep
+ * running. */
+int xt_gui_capture_has_work(void);
+/** True when this window has a one-shot request or a due stream frame ready to
+ * render into its offscreen target. */
+int xt_gui_capture_wants_frame(XtGuiWindow *win);
+/** Render the current composed frame to the offscreen target and start its
+ * asynchronous download. Called by the frame renderer after uploads. */
+void xt_gui_capture_render_frame(XtGuiWindow *win, float viewport_width,
+                                 float viewport_height, float pixel_density);
+/** Check completed GPU fences, deliver pixels/promises and release finished
+ * downloads. Never waits for the GPU. */
+void xt_gui_capture_poll(XtGuiWindow *win);
+void xt_gui_capture_poll_all(void);
+/** Render windows other than `skip` that have capture work; browser-style
+ * pages do not have `run()` rendering every window for them. */
+void xt_gui_capture_pump_others(XtGuiWindow *skip);
+void xt_gui_capture_gc_scan(void);
+/** Reject/error outstanding work and release this window's capture resources. */
+void xt_gui_capture_shutdown(XtGuiWindow *win);
+
+xt_value xt_gui_window_capture(xt_value self, xt_value env, int32_t argc,
+                               xt_value *argv);
+xt_value xt_gui_window_capture_pixels(xt_value self, xt_value env, int32_t argc,
+                                      xt_value *argv);
+xt_value xt_gui_window_capture_frames(xt_value self, xt_value env, int32_t argc,
+                                      xt_value *argv);
 /** Set a control's caret from a viewport x coordinate (click positioning). */
 void xt_gui_form_focus_at(XtGuiWindow *win, xtgui::Node *node, float x);
 /** Translate one physical key (SDL scancode/keycode + modifiers) to the browser

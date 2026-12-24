@@ -369,7 +369,10 @@ void xt_gui_capture_render_frame(XtGuiWindow *win, float viewport_width,
   capture->pending.swap(keep);
   if (jobs.empty()) return;
 
-  if (!xt_gui_renderer_ensure(g_device, win->window)) {
+  const bool renderer_ready =
+      win->window != NULL ? xt_gui_renderer_ensure(g_device, win->window)
+                          : xt_gui_renderer_ensure_offscreen(g_device);
+  if (!renderer_ready) {
     fail_jobs(jobs, capture, "window capture: the renderer is unavailable");
     return;
   }
@@ -386,7 +389,7 @@ void xt_gui_capture_render_frame(XtGuiWindow *win, float viewport_width,
   }
   const int width = (int)(scaled_width + 0.5);
   const int height = (int)(scaled_height + 0.5);
-  const SDL_GPUTextureFormat format = SDL_GetGPUSwapchainTextureFormat(g_device, win->window);
+  const SDL_GPUTextureFormat format = xt_gui_renderer_target_format();
   if (!format_to_rgba(format, nullptr, nullptr, 0)) {
     fail_jobs(jobs, capture, "window capture: the window's render-target format is not supported");
     return;
@@ -490,7 +493,8 @@ void xt_gui_capture_shutdown(XtGuiWindow *win) {
 namespace {
 
 xt_value capture_promise(XtGuiWindow *win, JobKind kind) {
-  if (win == nullptr || !win->open || win->window == nullptr || g_device == nullptr) {
+  if (win == nullptr || !win->open || (win->window == nullptr && !win->headless) ||
+      g_device == nullptr) {
     return xt_promise_reject(xt_capture_error("window capture: the window is not open"));
   }
   Deferred *deferred = nullptr;

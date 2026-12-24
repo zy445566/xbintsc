@@ -32,9 +32,10 @@
   Every library (SDL3, FreeType, HarfBuzz, glslang, SPIRV-Cross, Brotli, woff2
   and the engine)
   is compiled with `-ffunction-sections -fdata-sections`, and SDL is configured
-  without the subsystems the engine never calls (`SDL_JOYSTICK`, `SDL_HAPTIC`,
-  `SDL_SENSOR`, `SDL_CAMERA`, `SDL_RENDER`, `SDL_OPENGL`/`SDL_OPENGLES`,
-  `SDL_OFFSCREEN`, `SDL_HIDAPI`). HarfBuzz omits the APIs the shaping backend
+   without the subsystems the engine never calls (`SDL_JOYSTICK`, `SDL_HAPTIC`,
+   `SDL_SENSOR`, `SDL_CAMERA`, `SDL_RENDER`, `SDL_OPENGL`/`SDL_OPENGLES`,
+   `SDL_HIDAPI`). The offscreen driver stays enabled so a headless page can use
+   Vulkan without a display surface. HarfBuzz omits the APIs the shaping backend
   never uses (`HB_NO_DRAW`/`PAINT`/`COLOR`/`NAME`/`STYLE`/`METRICS`/…, while
   keeping `CFF`/`OPEN`/`VAR` for OTF and variable fonts) and is built with
   `HB_NO_PRAGMA_GCC_DIAGNOSTIC_ERROR`, because `src/hb.hh` raises its warning
@@ -322,4 +323,3 @@ xvfb`) so that every Linux job which builds `gui.a` installs the same set: the
 X11 backend is used by default, Wayland is enabled too but not yet exercised.
 Install it before `npm run gui` anywhere the archive is built — SDL3 cannot
 find a window backend without those headers.
-

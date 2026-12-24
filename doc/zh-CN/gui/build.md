@@ -29,7 +29,8 @@
   每个库（SDL3、FreeType、HarfBuzz、glslang、SPIRV-Cross、Brotli、woff2 与引擎）都用
   `-ffunction-sections -fdata-sections` 编译；SDL 关闭引擎从不调用的子系统
   （`SDL_JOYSTICK`、`SDL_HAPTIC`、`SDL_SENSOR`、`SDL_CAMERA`、`SDL_RENDER`、
-  `SDL_OPENGL`/`SDL_OPENGLES`、`SDL_OFFSCREEN`、`SDL_HIDAPI`）；HarfBuzz 关闭
+   `SDL_OPENGL`/`SDL_OPENGLES`、`SDL_HIDAPI`）；保留 offscreen 驱动，让无头页面
+   在没有显示表面时也能使用 Vulkan。HarfBuzz 关闭
   整形后端从不使用的 API（`HB_NO_DRAW`/`PAINT`/`COLOR`/`NAME`/`STYLE`/`METRICS`/…，
   但保留 `CFF`/`OPEN`/`VAR` 以支持 OTF 与可变字体），并以
   `HB_NO_PRAGMA_GCC_DIAGNOSTIC_ERROR` 编译：`src/hb.hh` 会把自身警告集提升为
@@ -268,4 +269,3 @@ libgl1-mesa-dev libegl1-mesa-dev libvulkan-dev mesa-vulkan-drivers xvfb`），
 这样每个构建 `gui.a` 的 Linux job 都安装同一套依赖：默认使用 X11 后端，
 Wayland 也已启用但尚未实际演练。任何构建该归档的地方都要先装它——没有这些
 头文件，SDL3 找不到窗口后端。
-

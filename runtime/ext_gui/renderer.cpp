@@ -144,12 +144,14 @@ void xt_gui_upload_end(XtGuiUploadBatch *batch) {
   xtgui::g_perf_frame.uploadSubmits += 1;
 }
 
-bool xt_gui_renderer_ensure(SDL_GPUDevice *device, SDL_Window *reference) {
+namespace {
+
+bool ensure_renderer_for_format(SDL_GPUDevice *device, SDL_GPUTextureFormat format) {
   using namespace xtgui::renderer_detail;
-  if (g_pipeline != nullptr) return true;
+  if (g_pipeline != nullptr) return g_swapchain_format == format;
   if (g_renderer_failed) return false;
   g_device = device;
-  g_swapchain_format = SDL_GetGPUSwapchainTextureFormat(device, reference);
+  g_swapchain_format = format;
   const ShaderSource fill_vs = selectShader(device, ShaderProgram::Fill, false);
   const ShaderSource fill_fs = selectShader(device, ShaderProgram::Fill, true);
   if (!fill_vs.valid() || !fill_fs.valid()) {
@@ -203,7 +205,7 @@ bool xt_gui_renderer_ensure(SDL_GPUDevice *device, SDL_Window *reference) {
 
   SDL_GPUColorTargetDescription color_target;
   memset(&color_target, 0, sizeof(color_target));
-  color_target.format = SDL_GetGPUSwapchainTextureFormat(device, reference);
+  color_target.format = format;
   color_target.blend_state.enable_blend = true;
   color_target.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
   color_target.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
@@ -237,11 +239,44 @@ bool xt_gui_renderer_ensure(SDL_GPUDevice *device, SDL_Window *reference) {
     return false;
   }
 
-  g_text_pipeline = createTextPipeline(device, reference);
-  g_image_pipeline = createImagePipeline(device, reference);
+  g_text_pipeline = createTextPipeline(device, format);
+  g_image_pipeline = createImagePipeline(device, format);
   g_sampler = createSampler(device);
   g_text_ok = g_text_pipeline != nullptr && g_sampler != nullptr;
   return true;
+}
+
+}  // namespace
+
+bool xt_gui_renderer_ensure(SDL_GPUDevice *device, SDL_Window *reference) {
+  const SDL_GPUTextureFormat format = SDL_GetGPUSwapchainTextureFormat(device, reference);
+  if (xtgui::renderer_detail::g_pipeline != nullptr &&
+      xtgui::renderer_detail::g_swapchain_format != format) {
+    static int mismatch_reported = 0;
+    if (mismatch_reported == 0) {
+      fprintf(stderr,
+              "xt_gui: this process already renders to a different GPU target format; "
+              "mixing a headless window with this native window is unsupported\n");
+      mismatch_reported = 1;
+    }
+    return false;
+  }
+  return ensure_renderer_for_format(device, format);
+}
+
+bool xt_gui_renderer_ensure_offscreen(SDL_GPUDevice *device) {
+  using namespace xtgui::renderer_detail;
+  if (g_pipeline != nullptr) return true;
+  SDL_GPUTextureFormat format = SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM;
+  if (!SDL_GPUTextureSupportsFormat(device, format, SDL_GPU_TEXTURETYPE_2D,
+                                    SDL_GPU_TEXTUREUSAGE_COLOR_TARGET)) {
+    format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+  }
+  return ensure_renderer_for_format(device, format);
+}
+
+SDL_GPUTextureFormat xt_gui_renderer_target_format(void) {
+  return xtgui::renderer_detail::g_swapchain_format;
 }
 
 void xt_gui_renderer_destroy(SDL_GPUDevice *device) {

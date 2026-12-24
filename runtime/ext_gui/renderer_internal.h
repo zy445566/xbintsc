@@ -118,7 +118,8 @@ bool ensureAtlasTexture(SDL_GPUDevice *device);
 void markAtlasDirty(int x, int y, int width, int height);
 bool ensureGlyph(SDL_GPUDevice *device, xtgui::Font *font, uint32_t glyph, GlyphEntry &out);
 void flushAtlas(SDL_GPUDevice *device, XtGuiUploadBatch *batch);
-SDL_GPUGraphicsPipeline *createTextPipeline(SDL_GPUDevice *device, SDL_Window *reference);
+SDL_GPUGraphicsPipeline *createTextPipeline(SDL_GPUDevice *device,
+                                            SDL_GPUTextureFormat target_format);
 SDL_GPUSampler *createSampler(SDL_GPUDevice *device);
 
 /* -- draw runs ------------------------------------------------------------ */
@@ -157,7 +158,8 @@ void layerRendererDestroy(SDL_GPUDevice *device);
 
 /* -- images --------------------------------------------------------------- */
 
-SDL_GPUGraphicsPipeline *createImagePipeline(SDL_GPUDevice *device, SDL_Window *reference);
+SDL_GPUGraphicsPipeline *createImagePipeline(SDL_GPUDevice *device,
+                                             SDL_GPUTextureFormat target_format);
 /** Create an RGBA texture holding `image` and upload its pixels. Returns null
  * (after reporting the SDL error) when either step fails. */
 SDL_GPUTexture *createImageTexture(SDL_GPUDevice *device, const xtgui::Image &image,

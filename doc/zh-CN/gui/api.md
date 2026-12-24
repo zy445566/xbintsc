@@ -67,8 +67,30 @@ Promise，在锁定生效（并已触发 `pointerlockchange`）后 resolve；
 SDL 事件的页面也能收到；后端随后针对同一尺寸的事件会被忽略。
 `createWindow(options)` 除标题与尺寸外还支持：`{ title, width, height,
 highDensity, resizable, borderless, alwaysOnTop, hidden, fullscreen, x, y,
-opacity, maximized, minimized }`，它们会映射到对应的 SDL 窗口标志/调用，而不是
-被忽略。
+opacity, maximized, minimized, headless, pixelRatio }`，它们会映射到对应的
+SDL 窗口标志/调用，或改为创建无头页面。
+
+## 无头页面
+
+`createWindow({ headless: true, width, height, pixelRatio })` 返回普通的窗口句柄，
+但不会创建原生窗口、GPU 表面或交换链。它不需要桌面会话或虚拟显示器。由于 SDL_GPU
+选择后端时要求 SDL 视频子系统存在，引擎会先尝试正常视频驱动，初始化不了时再退回
+SDL 不创建窗口的 offscreen 或 dummy 驱动。页面仍通过离屏 GPU 目标渲染，因此仍需要
+可用的 Metal/Vulkan/D3D12 设备；这不代表会回退到软件渲染。GPU 初始化失败仍按
+autotools 的跳过约定以状态码 77 退出。
+
+这与隐藏窗口不同：`hidden: true` 会创建一个不显示的原生窗口，`headless: true`
+根本没有可显示的原生窗口。两者同时使用会被拒绝；`borderless`、`fullscreen`、
+`x`、`opacity`、`minimized` 等窗口外观选项也会被拒绝；`highDensity` 在无头模式
+下被忽略。`width`、`height` 是 CSS 视口尺寸，`pixelRatio`（默认 1，范围 `(0, 16]`）
+是固定的输出缩放。`devicePixelRatio`、截图和帧尺寸都使用它，不再跟随显示器密度。
+
+同一个句柄上的页面方法（`loadHTML`、`setSize`、`document`、事件、`sendEvent`、
+`capture`、`capturePixels`、`captureFrames`、`close`）照常工作。`setSize` 会立即
+调整视口，因为没有窗口管理器需要协商。页面焦点和失焦仍可改变
+`document.hasFocus()`，但不会抬起系统窗口。原生对话框、指针锁定和其他要求系统
+窗口的操作不会产生原生效果。必须在页面代码读取全局 `window` 之前创建无头窗口：
+隐式创建的窗口始终是原生窗口，之后再用 `headless: true` 不能把它变成无头页面。
 
 `window.confirm(message)` / `window.prompt(message, defaultValue)` 不会再丢弃
 参数：设置 `XT_GUI_DIALOGS=1` 且存在窗口时显示原生消息框；否则把消息写到 stderr
@@ -78,11 +100,15 @@ opacity, maximized, minimized }`，它们会映射到对应的 SDL 窗口标志/
 窗口；这也意味着从资源管理器启动时 stdout/stderr 无处可去，调试时可在
 `xbintsc.config.json` 里设置 `app.console: true` 保留控制台子系统。
 
-没有可用 GPU 的宿主无法运行 GUI。当 SDL 无法打开视频驱动，或无法创建
-Metal/Vulkan/D3D12 设备时，引擎会打印原因并以状态码 **77** 退出——这是 autotools
-的“跳过”约定，CI 与脚本因此可以区分“这台机器没有 GUI”和“程序失败”。此后若窗口仍
+没有可用 GPU 的宿主无法运行显示、隐藏或无头页面。当原生窗口所需的 SDL 视频驱动
+无法打开，或无法创建 Metal/Vulkan/D3D12 设备时，引擎会打印原因并以状态码 **77**
+退出——这是 autotools 的“跳过”约定，CI 与脚本因此可以区分“这台机器没有 GPU”和
+“程序失败”。此后若窗口仍
 无法打开（SDL 窗口或 GPU claim 错误），`createWindow` 会抛出 JavaScript `Error`，
 而不再返回 `undefined` 句柄、让下一行以 `Cannot read properties of undefined` 失败。
+
+如果无头进程只能使用 offscreen 或 dummy 视频驱动，该进程之后不能再创建原生窗口；
+需要同时使用两种窗口时先创建原生窗口。宿主能正常初始化显示驱动时不受此限制。
 
 触发的事件：
 `ready`（首个呈现帧之后）、`load`、`close`、`resize`，以及输入事件

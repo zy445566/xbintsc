@@ -22,6 +22,8 @@ extern "C" {
 xt_value xt_gui_create_window(int32_t argc, xt_value *argv);
 xt_value xt_gui_run(int32_t argc, xt_value *argv);
 xt_value xt_gui_quit(int32_t argc, xt_value *argv);
+double xt_gui_run_frame_period_ms(void);
+void xt_gui_wait_for_frame(uint64_t deadline_ns);
 /** `__registerScript(id, fn)`: record an AOT-compiled `<script>` body. */
 xt_value xt_register_script(int32_t argc, xt_value *argv);
 /** `__xt_defer(id, init)`: evaluate a deferred module once and cache its exports. */
@@ -177,6 +179,12 @@ struct XtGuiWindow {
   float background[4];
   int width;
   int height;
+  /** A headless page has no SDL window, swapchain or video subsystem. Its
+   * pixels are rendered only into capture targets. */
+  bool headless = false;
+  /** CSS-to-output-pixel scale for a headless page. Native windows keep using
+   * the window system's display density. */
+  float pixel_ratio = 1.0f;
   /** Page scroll offset (CSS pixels); painting and hit testing subtract it. */
   float scroll_x = 0;
   float scroll_y = 0;
@@ -311,6 +319,8 @@ void xt_gui_render_window(XtGuiWindow *win);
 void xt_gui_run_animation_frames(XtGuiWindow *win, double timestamp_ms);
 /** Current logical window size (CSS viewport), in pixels. */
 void xt_gui_window_viewport(XtGuiWindow *win, float *width, float *height);
+/** The CSS-pixel to framebuffer-pixel scale of this window. */
+float xt_gui_window_pixel_density(XtGuiWindow *win);
 /** The `screen` object (display size and usable bounds), built once. */
 xt_value xt_gui_screen_object(xt_value windowHandle);
 /** Scroll the page to `(x, y)` (clamped to the content bounds), repaint and

@@ -95,7 +95,8 @@ xt_value xt_gui_window_capture_frames(xt_value self, xt_value env, int32_t argc,
                                       xt_value *argv) {
   (void)env;
   XtGuiWindow *win = xt_gui_window_from_this(self);
-  if (win == nullptr || !win->open || win->window == nullptr || g_device == nullptr) {
+  if (win == nullptr || !win->open || (win->window == nullptr && !win->headless) ||
+      g_device == nullptr) {
     xt_throw(xt_capture_error("window capture: the window is not open"));
     return XT_UNDEFINED;
   }

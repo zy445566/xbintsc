@@ -214,7 +214,8 @@ static SDL_GPUTexture *ensureCanvasTexture(SDL_GPUDevice *device, uint64_t canva
   return entry.texture;
 }
 
-SDL_GPUGraphicsPipeline *createImagePipeline(SDL_GPUDevice *device, SDL_Window *reference) {
+SDL_GPUGraphicsPipeline *createImagePipeline(SDL_GPUDevice *device,
+                                             SDL_GPUTextureFormat target_format) {
   const ShaderSource image_vs = selectShader(device, ShaderProgram::Image, false);
   const ShaderSource image_fs = selectShader(device, ShaderProgram::Image, true);
   if (!image_vs.valid() || !image_fs.valid()) return nullptr;
@@ -260,7 +261,7 @@ SDL_GPUGraphicsPipeline *createImagePipeline(SDL_GPUDevice *device, SDL_Window *
 
   SDL_GPUColorTargetDescription color_target;
   memset(&color_target, 0, sizeof(color_target));
-  color_target.format = SDL_GetGPUSwapchainTextureFormat(device, reference);
+  color_target.format = target_format;
   color_target.blend_state.enable_blend = true;
   color_target.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
   color_target.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;

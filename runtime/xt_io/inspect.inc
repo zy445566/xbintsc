@@ -347,29 +347,29 @@ static void xt_inspect(xt_value v, FILE *out, int nested) {
     }
     xt_inspect_push(obj);
     fputc('{', out);
-    /* `util.inspect` lists string keys first, then symbol keys, in insertion
-     * order; symbol keys are printed without brackets. */
+    /* `util.inspect` lists array-index keys numerically, then other string keys
+     * and symbols in insertion order; symbol keys print without brackets. */
     int written = 0;
-    for (int pass = 0; pass < 2; pass++) {
-      for (uint32_t i = 0; i < obj->count; i++) {
-        xt_value key = obj->properties[i].key;
-        int isSymbol = xt_is_symbol(key);
-        if ((pass == 0) == isSymbol) continue;
-        if (written > 0) fputs(", ", out);
-        else fputc(' ', out);
-        written++;
-        if (isSymbol) {
-          xt_string *text = xt_as_string(xt_symbol_to_string(key));
-          xt_print_utf8(out, xt_string_bytes(text), text->length);
-        } else {
-          xt_string *keyString = xt_as_string(key);
-          if (xt_inspect_identifier_key(keyString)) xt_print_utf8(out, xt_string_bytes(keyString), keyString->length);
-          else xt_inspect_string(keyString, out);
-        }
-        fputs(": ", out);
-        xt_inspect(obj->properties[i].value, out, 1);
+    uint32_t order_count = 0;
+    uint32_t *order = xt_object_key_order(obj, &order_count);
+    for (uint32_t n = 0; n < order_count; n++) {
+      xt_property *prop = &obj->properties[order[n]];
+      xt_value key = prop->key;
+      if (written > 0) fputs(", ", out);
+      else fputc(' ', out);
+      written++;
+      if (xt_is_symbol(key)) {
+        xt_string *text = xt_as_string(xt_symbol_to_string(key));
+        xt_print_utf8(out, xt_string_bytes(text), text->length);
+      } else {
+        xt_string *keyString = xt_as_string(key);
+        if (xt_inspect_identifier_key(keyString)) xt_print_utf8(out, xt_string_bytes(keyString), keyString->length);
+        else xt_inspect_string(keyString, out);
       }
+      fputs(": ", out);
+      xt_inspect(prop->value, out, 1);
     }
+    free(order);
     if (written > 0) fputc(' ', out);
     fputc('}', out);
     xt_inspect_pop();

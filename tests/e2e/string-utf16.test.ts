@@ -101,6 +101,31 @@ show("a😀b".replace("", "-"));
     expectSameOutputAsNode(source, { name: "utf16_iteration_json" });
   });
 
+  it("indexes long non-ASCII strings across checkpoint boundaries", () => {
+    const source = `
+const s = "中".repeat(63) + "😀" + "é".repeat(70) + "😀";
+const show = (v: unknown) => console.log(JSON.stringify(v));
+show(s.length);
+const units: number[] = [];
+for (let i = 0; i < s.length; i++) units.push(s.charCodeAt(i));
+show(units[62]);
+show(units[63]);
+show(units[64]);
+show(units[65]);
+show(units[130]);
+show(s.charAt(64));
+show(s.codePointAt(63));
+show(s.codePointAt(64));
+show(s.slice(63, 65));
+show(s.slice(64, 66));
+const chunks: string[] = [];
+for (const ch of s) chunks.push(ch);
+show(chunks.join("") === s);
+show(Array.from(s).length);
+`;
+    expectSameOutputAsNode(source, { name: "utf16_long_checkpoints" });
+  });
+
   it("reports RegExp offsets in UTF-16 code units", () => {
     const source = `
 const show = (v: unknown) => console.log(JSON.stringify(v));

@@ -11,7 +11,7 @@ The runtime change (already landed):
   blocking, `< 0` blocks.
 - `void xt_loop_set_main(xt_main_loop_fn fn)` — a host may take over the main
   loop. `xt_run_event_loop()` delegates to it; the generated `main` is unchanged.
-- `xt_loop_set_main(NULL)` restores the default `select(2)` loop.
+- `xt_loop_set_main(NULL)` restores the default `poll(2)`/`WSAPoll` loop.
 
 The GUI engine can either register its own loop through `xt_loop_set_main`, or
 expose an explicit `run()`; **M2 uses the explicit `run()`** so the window is a
@@ -151,4 +151,3 @@ collections and a bounded resident set. `XT_GC_THRESHOLD=<bytes>` pins the
 threshold instead, and `XT_GC_TRACE=1` prints one line per collection (heap and
 live-allocation counts before and after, the next trigger, and the live set by
 object kind) to stderr — that is how the DOM leak was traced to the node pool.
-

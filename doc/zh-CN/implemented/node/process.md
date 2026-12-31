@@ -86,7 +86,7 @@ Windows 上写入控制台句柄时，`write()` 会把 UTF-8 文本转成 UTF-16
 | `destroy()` | 停止读取 |
 | `isTTY` / `isRaw` / `fd` / `readable` | 流状态 |
 
-阻塞读取运行在异步 I/O 线程池上（Windows 的 `select(2)` 无法监听控制台或管道），
+阻塞读取运行在异步 I/O 线程池上（Windows 的 `WSAPoll` 只能监听 socket，无法监听控制台或管道），
 完成后回到主线程把字节解码成字符串，以不超过 4096 字节的块通过 `data` 事件发出。
 输入结束先发 `end`，再发 `close`。
 

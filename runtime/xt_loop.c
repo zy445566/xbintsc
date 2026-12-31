@@ -1,16 +1,16 @@
 /*
  * xbintsc runtime — host event loop.
  *
- * A tiny `select(2)` based reactor that lets host extensions (node's `net`,
- * `dgram`, `http`, ...) deliver callbacks without baking an OS abstraction
- * into the compiler. Generated `main` calls `xt_run_event_loop()` once the
+ * A tiny `poll(2)`/`WSAPoll` based reactor that lets host extensions (node's
+ * `net`, `dgram`, `http`, ...) deliver callbacks without baking an OS
+ * abstraction into the compiler. Generated `main` calls `xt_run_event_loop()` once the
  * program body (and its microtasks) have finished; the loop returns as soon as
  * no file descriptors or timers remain registered, so programs that never touch
  * I/O or timers are unaffected.
  *
  * Extensions register descriptors with `xt_loop_add` and receive readiness
  * callbacks. The timer globals (`setTimeout` / `setInterval`) share the same
- * wait: the nearest deadline bounds `select(2)`, so a timer-only program sleeps
+ * wait: the nearest deadline bounds the poll, so a timer-only program sleeps
  * instead of spinning. The loop drains the promise microtask queue after every
  * batch of callbacks so `await`/`.then` chains keep working inside handlers.
  */
@@ -25,16 +25,22 @@
 #if defined(_WIN32)
 #include <winsock2.h>
 #include <windows.h>
+typedef WSAPOLLFD xt_pollfd;
+#define XT_POLL_READ POLLRDNORM
+#define XT_POLL_WRITE POLLWRNORM
 #else
-#include <sys/select.h>
-#include <sys/time.h>
+#include <poll.h>
 #include <unistd.h>
+typedef struct pollfd xt_pollfd;
+#define XT_POLL_READ POLLIN
+#define XT_POLL_WRITE POLLOUT
 #endif
+#define XT_POLL_ERRORS (POLLERR | POLLHUP | POLLNVAL)
 
 #define XT_LOOP_MAX_WATCHERS 1024
 
 /* Fallback wait bound while offloaded I/O is outstanding; the completion
- * channel normally wakes `select` immediately. */
+ * channel normally wakes the poll immediately. */
 #define XT_ASYNC_POLL_MS 10
 
 typedef struct {
@@ -61,7 +67,7 @@ static xt_loop_watcher *xt_loop_find(int fd) {
  * `setTimeout` / `setInterval` and their `clear*` counterparts are implemented
  * here, next to the reactor they piggyback on. The pending timers live in a
  * flat array (the same shape as the watcher table above); before every wait the
- * reactor looks at the nearest deadline and uses it to bound `select(2)`, so a
+ * reactor looks at the nearest deadline and uses it to bound the poll, so a
  * program whose only pending work is a timer still sleeps instead of spinning.
  *
  * Callbacks are ordinary closure values invoked through `xt_closure_call`, so
@@ -384,8 +390,8 @@ xt_value xt_clear_immediate(int32_t argc, xt_value *argv) {
 }
 
 /* Reset to 1 while the reactor is dispatching handlers. Reusing a removed slot
- * mid-dispatch would make the new watcher observe the current `fd_set`, so a
- * registration from inside a callback appends instead. */
+ * mid-dispatch would make the new watcher observe the current poll snapshot,
+ * so a registration from inside a callback appends instead. */
 static int xt_loop_dispatching = 0;
 
 int xt_loop_add(int fd, int events, xt_io_handler handler, void *userdata) {
@@ -460,7 +466,7 @@ int xt_loop_poll(int timeout_ms) {
     if (delta > 100000000) delta = 100000000;
     if (wait_ms < 0 || delta < (int64_t)wait_ms) wait_ms = (int)delta;
   }
-  /* The completion channel normally wakes `select` immediately; polling every
+  /* The completion channel normally wakes the poll immediately; polling every
    * few milliseconds keeps progress even if it could not be registered. */
   if (async_pending && (wait_ms < 0 || wait_ms > XT_ASYNC_POLL_MS)) wait_ms = XT_ASYNC_POLL_MS;
 
@@ -473,19 +479,21 @@ int xt_loop_poll(int timeout_ms) {
     return (int)(xt_loop_active_count + xt_timer_active_count());
   }
 
-  fd_set readSet;
-  fd_set writeSet;
-  FD_ZERO(&readSet);
-  FD_ZERO(&writeSet);
-  int maxFd = -1;
+  xt_pollfd pollFds[XT_LOOP_MAX_WATCHERS];
+  xt_loop_watcher *pollWatchers[XT_LOOP_MAX_WATCHERS];
+  size_t pollCount = 0;
   for (int i = 0; i < xt_loop_watcher_count; i++) {
     xt_loop_watcher *watcher = &xt_loop_watchers[i];
     if (!watcher->active) continue;
-    if (watcher->events & XT_IO_READ) FD_SET(watcher->fd, &readSet);
-    if (watcher->events & XT_IO_WRITE) FD_SET(watcher->fd, &writeSet);
-    if (watcher->fd > maxFd) maxFd = watcher->fd;
+    pollWatchers[pollCount] = watcher;
+    pollFds[pollCount].fd = watcher->fd;
+    pollFds[pollCount].events = 0;
+    if (watcher->events & XT_IO_READ) pollFds[pollCount].events |= XT_POLL_READ;
+    if (watcher->events & XT_IO_WRITE) pollFds[pollCount].events |= XT_POLL_WRITE;
+    pollFds[pollCount].revents = 0;
+    pollCount++;
   }
-  if (maxFd < 0) {
+  if (pollCount == 0) {
     xt_loop_sleep_ms(wait_ms);
     xt_timer_run_due();
     xt_async_poll();
@@ -493,31 +501,30 @@ int xt_loop_poll(int timeout_ms) {
     return (int)(xt_loop_active_count + xt_timer_active_count());
   }
 
-  struct timeval timeout;
-  struct timeval *timeoutPtr = NULL;
-  if (wait_ms >= 0) {
-    timeout.tv_sec = wait_ms / 1000;
-    timeout.tv_usec = (wait_ms % 1000) * 1000;
-    timeoutPtr = &timeout;
-  }
-
-  int ready = select(maxFd + 1, &readSet, &writeSet, NULL, timeoutPtr);
+#if defined(_WIN32)
+  int ready = WSAPoll(pollFds, (ULONG)pollCount, wait_ms);
+#else
+  int ready = poll(pollFds, (nfds_t)pollCount, wait_ms);
+#endif
   if (ready < 0) return -1;
 
   if (ready > 0) {
     /* Collect the ready watchers first: handlers may add/remove descriptors. */
     int previousDispatching = xt_loop_dispatching;
     xt_loop_dispatching = 1;
-    /* Snapshot the table: a handler may register a new descriptor, and it must
-     * wait for the next iteration rather than being tested against this
-     * iteration's `fd_set`. */
-    int dispatchCount = xt_loop_watcher_count;
-    for (int i = 0; i < dispatchCount; i++) {
-      xt_loop_watcher *watcher = &xt_loop_watchers[i];
+    /* Dispatch only the poll snapshot: a handler may register a new
+     * descriptor, and it must wait for the next iteration. */
+    for (size_t i = 0; i < pollCount; i++) {
+      xt_loop_watcher *watcher = pollWatchers[i];
       if (!watcher->active) continue;
+      short revents = pollFds[i].revents;
       int events = 0;
-      if ((watcher->events & XT_IO_READ) && FD_ISSET(watcher->fd, &readSet)) events |= XT_IO_READ;
-      if ((watcher->events & XT_IO_WRITE) && FD_ISSET(watcher->fd, &writeSet)) events |= XT_IO_WRITE;
+      if ((pollFds[i].events & XT_POLL_READ) && (revents & (XT_POLL_READ | XT_POLL_ERRORS))) {
+        events |= XT_IO_READ;
+      }
+      if ((pollFds[i].events & XT_POLL_WRITE) && (revents & (XT_POLL_WRITE | XT_POLL_ERRORS))) {
+        events |= XT_IO_WRITE;
+      }
       if (events) watcher->handler(watcher->userdata, events);
     }
     xt_loop_dispatching = previousDispatching;

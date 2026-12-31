@@ -4,7 +4,7 @@
  * Each stream is an object carrying the base EventEmitter surface from
  * `node_common.h`, so `stdout.on("resize", fn)` and `stdin.on("data", fn)`
  * behave like Node's. The write side is a direct `fputs`/`fflush`; the read side
- * has no portable readiness notification (Windows `select(2)` only understands
+ * has no portable readiness notification (Windows `WSAPoll` only understands
  * sockets), so a blocking read runs on the shared async I/O pool and its
  * completion — which executes on the main thread — decodes the bytes and emits
  * the `data` event. Raw mode flips the console/terminal into single-key bytes so

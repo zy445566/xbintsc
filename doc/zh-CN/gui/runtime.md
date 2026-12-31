@@ -12,7 +12,7 @@
   `< 0` 阻塞。
 - `void xt_loop_set_main(xt_main_loop_fn fn)` —— 宿主可以接管主循环。
   `xt_run_event_loop()` 会委托给它；生成的 `main` 不变。
-- `xt_loop_set_main(NULL)` 恢复默认的 `select(2)` 循环。
+- `xt_loop_set_main(NULL)` 恢复默认的 `poll(2)`/`WSAPoll` 循环。
 
 GUI 引擎既可以通过 `xt_loop_set_main` 注册自己的循环，也可以暴露显式的
 `run()`；**M2 使用显式的 `run()`**，因此窗口是 TypeScript 程序可以控制的
@@ -123,4 +123,3 @@ GUI 程序的大部分内存不在运行时堆里：DOM 树、分离节点池、
 就意味着回收频繁而轻量、常驻内存有界。用 `XT_GC_THRESHOLD=<bytes>` 可以固定
 阈值；`XT_GC_TRACE=1` 会为每次回收向 stderr 打印一行（回收前后的堆与存活分配数、
 下一次触发阈值，以及按对象类型统计的存活集）——DOM 泄漏正是这样被定位到节点池的。
-

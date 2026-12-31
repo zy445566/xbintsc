@@ -98,6 +98,7 @@ static xt_value xt_string_concat(xt_string *a, xt_string *b) {
   out->flat = NULL;
   out->left = a;
   out->right = b;
+  out->index = NULL;
   return XT_FROM_PTR(XT_TAG_STRING, out);
 }
 

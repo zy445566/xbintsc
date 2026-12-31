@@ -106,7 +106,8 @@ export class TypeChecker {
         return;
       }
       case SyntaxKind.Block:
-        this.checkStatements((statement as Block).statements, new Flow(flow), context);
+        // A block is unconditional: flow changes inside it are visible afterwards.
+        this.checkStatements((statement as Block).statements, flow, context);
         return;
       case SyntaxKind.FunctionDeclaration:
         this.checkFunction(statement as FunctionDeclaration, flow, context.thisType);
@@ -471,6 +472,9 @@ export class TypeChecker {
       if (!isAssignable(value, target) && !isUntypedNode(this.sourceFile, binary.right)) {
         this.report(DiagnosticCode.TypeMismatch, `Type '${printType(value)}' is not assignable to type '${printType(target)}'.`, binary.right);
       }
+      const assigned = unwrap(binary.left);
+      const symbol = assigned.kind === SyntaxKind.Identifier ? this.binding.symbolOfIdentifier.get(assigned as Identifier) : undefined;
+      if (symbol) flow.assign(symbol.id, value);
       return value;
     }
     if (binary.operator === "&&" || binary.operator === "||") {

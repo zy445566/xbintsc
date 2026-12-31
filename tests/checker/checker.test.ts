@@ -203,6 +203,50 @@ describe("checker: types", () => {
     expect(codes(check(missing), DiagnosticCode.PropertyNotFound)).toHaveLength(1);
   });
 
+  it("invalidates a narrowed type after assigning a new value", () => {
+    const accepted = [
+      'let mode: "a" | "b" = "a";',
+      'if (mode === "a") {',
+      '  mode = "b";',
+      '  const next: "b" = mode;',
+      "  console.log(next);",
+      "}",
+    ].join("\n");
+    expect(mismatches(accepted)).toHaveLength(0);
+
+    const rejected = [
+      'let mode: "a" | "b" = "a";',
+      'if (mode === "a") {',
+      '  mode = "b";',
+      '  const stale: "a" = mode;',
+      "  console.log(stale);",
+      "}",
+    ].join("\n");
+    expect(mismatches(rejected)).toHaveLength(1);
+  });
+
+  it("propagates assignments through an unconditional block without leaking branches", () => {
+    const nested = [
+      'let mode: "a" | "b" = "a";',
+      'if (mode === "a") {',
+      '  { mode = "b"; }',
+      '  const next: "b" = mode;',
+      "  console.log(next);",
+      "}",
+    ].join("\n");
+    expect(mismatches(nested)).toHaveLength(0);
+
+    const branch = [
+      "let value: string | number = 1;",
+      'if (typeof value === "string") {',
+      "  value = 42;",
+      "}",
+      "const after: number = value;",
+      "console.log(after);",
+    ].join("\n");
+    expect(mismatches(branch)).toHaveLength(1);
+  });
+
   it("reports calls to a definitely non-callable value", () => {
     const diagnostics = codes(check("const value: number = 1; value();"), DiagnosticCode.NotCallable);
     expect(diagnostics).toHaveLength(1);

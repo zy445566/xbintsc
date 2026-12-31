@@ -60,6 +60,15 @@ user.disabled = true;
 - **`value`** 是活动值，与 `value` 属性（默认值）分离。`<textarea>` 的默认值
   来自其文本内容，`<select>` 来自被选中/第一个 `<option>`。给 `value` 赋值会
   把光标移到末尾，与浏览器一致。
+- **修改属性或属性值**对表现类属性（`class`、`style`、`id`、`name`、
+  `placeholder`、`disabled` 等）只是属性反射，不会重新初始化控件：活动值、
+  光标/选区、勾选状态与 `<select>` 的选中项在任何这类写入（包括切换 `type` 或
+  重复赋相同类型）后都会保留。与浏览器一致，`value`/`checked` 属性（以及
+  `<textarea>` 的文本内容）只在控件尚未变脏时同步活动状态；一旦用户输入或
+  `.value =` / `.checked =` 写入使其变脏，属性修改便不再覆盖它，直到表单重置。
+  `<select>` 跟随其 `<option selected>` 属性。`type` 在 `<input>`/`<button>` 上
+  可赋值；在 `<select>`/`<textarea>` 上是只读的，赋值会被忽略。控件首次变成
+  `checkbox`/`radio` 时，`checked` 从 `checked` 属性取初值。
 - **`selectionStart` / `selectionEnd` / `selectionDirection`**、
   `setSelectionRange(start, end, direction)` 与 `select()` 使用 UTF-16 码元
   偏移（DOM 约定），底层存储为 UTF-8。

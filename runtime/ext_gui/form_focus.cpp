@@ -150,9 +150,7 @@ void activate_control(XtGuiWindow *win, Node *node) {
     } counter = {&count};
     counter.visit(node);
     if (count > 0) {
-      state->selected_index = (state->selected_index + 1) % count;
-      const Node *option = xtgui::xt_form_selected_option(node);
-      state->value = option != nullptr ? xtgui::xt_form_option_value(option) : "";
+      xtgui::xt_form_set_selected_index(node, (state->selected_index + 1) % count);
       xtgui::formdetail::restyle(win);
       xtgui::formdetail::emit_input(win, node, "", "insertReplacementText");
       xtgui::formdetail::emit_change(win, node);

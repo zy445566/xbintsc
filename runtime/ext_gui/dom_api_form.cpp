@@ -158,26 +158,22 @@ METHOD(node_type_set) {
   XtGuiWindow *win = nullptr;
   xtgui::Node *node = resolve_node(self, &win);
   if (node == nullptr || !node->isElement()) return XT_UNDEFINED;
-  if (!xtgui::xt_form_is_input(node) && node->tag != "button" && node->tag != "select" &&
-      node->tag != "textarea") {
-    return XT_UNDEFINED;
-  }
-  /* Switching a text-like `<input>` to another text-like kind (the `text` <->
-   * `password` toggle a reveal-password button performs) keeps the live value:
-   * `xt_form_init` below would otherwise re-read the authored `value` attribute
-   * and drop what the user just typed. */
-  const bool was_text_like = xtgui::xt_form_is_text_like(node);
-  std::string live_value;
-  if (was_text_like) live_value = xtgui::xt_form_value(node);
-  set_attribute(win, node, "type", argc >= 1 ? to_string_value(xt_arg(argc, argv, 0)) : "text");
-  if (node->form) node->form->initialized = false;
-  if (xtgui::xt_form_is_control(node)) {
-    xtgui::xt_form_init(node);
-    form_dirty(win);
-  }
-  if (was_text_like && xtgui::xt_form_is_text_like(node)) {
-    xtgui::xt_form_set_value(node, live_value);
-  }
+  /* `type` is a reflecting IDL attribute only on `<input>` and `<button>`;
+   * on `<select>`/`<textarea>` it is read-only and assignment is ignored. */
+  if (!xtgui::xt_form_is_input(node) && node->tag != "button") return XT_UNDEFINED;
+  std::string type = argc >= 1 ? to_string_value(xt_arg(argc, argv, 0)) : "text";
+  const std::string *current = node->attr("type");
+  if (current != nullptr && *current == type) return XT_UNDEFINED;
+  /* Changing `type` reflects on the attribute, but the control's live state
+   * (typed value, caret, checkedness, IME composition) is per-element and must
+   * survive it. Re-initialising from the authored `value`/`checked` attributes
+   * here would wipe what the user had entered — the text <-> password reveal
+   * toggle, a re-render assigning the same `type`, and a switch to/from a
+   * non-text kind all go through this setter. */
+  set_attribute(win, node, "type", type);
+  /* The live value/checkedness follow `value`/`checked` while they are not
+   * dirty (see `xt_form_state`); nothing is re-initialised here. */
+  form_dirty(win);
   return XT_UNDEFINED;
 }
 
@@ -430,21 +426,8 @@ METHOD(node_selected_index_set) {
   XtGuiWindow *win = nullptr;
   xtgui::Node *node = resolve_node(self, &win);
   if (!xtgui::xt_form_is_select(node)) return XT_UNDEFINED;
-  xtgui::FormState *state = xtgui::xt_form_state(node);
-  if (state == nullptr) return XT_UNDEFINED;
   int index = argc >= 1 ? (int)xt_to_number(xt_arg(argc, argv, 0)) : -1;
-  std::vector<const xtgui::Node *> options;
-  struct Collect {
-    std::vector<const xtgui::Node *> *out;
-    void visit(const xtgui::Node *current) const {
-      if (current->isElement() && current->isTag("option")) out->push_back(current);
-      for (const std::unique_ptr<xtgui::Node> &child : current->children) visit(child.get());
-    }
-  } collect = {&options};
-  collect.visit(node);
-  if (index < 0 || (size_t)index >= options.size()) index = options.empty() ? -1 : 0;
-  state->selected_index = index;
-  if (index >= 0) state->value = xtgui::xt_form_option_value(options[(size_t)index]);
+  xtgui::xt_form_set_selected_index(node, index);
   mark_dirty(win);
   form_dirty(win);
   return XT_UNDEFINED;

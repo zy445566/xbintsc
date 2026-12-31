@@ -362,6 +362,83 @@ describe.skipIf(!guiAvailable)("gui extension — form controls", () => {
     expect(value("range")).toMatch(/^10:2:1$/);
   });
 
+  it("keeps live form state when type is reassigned or toggled", () => {
+    const { value } = harness.compileAndRun(
+      "form-type-state",
+      `
+      import { createWindow, run } from "gui";
+
+      const HTML = \`
+      <html><body style="margin:0">
+        <input id="user" type="text" value="seed">
+        <input id="cb" type="checkbox" checked>
+        <input id="rg" type="range" min="0" max="10" value="4">
+        <select id="sel"><option value="a">A</option><option value="b">B</option></select>
+        <textarea id="note">seed</textarea>
+      </body></html>\`;
+
+      const win = createWindow({ headless: true, width: 320, height: 220 });
+      win.on("ready", () => {
+        const doc: any = win.document;
+        win.loadHTML(HTML);
+        const user: any = doc.getElementById("user");
+        user.focus();
+        win.sendEvent("keydown", { key: "X" });
+        user.type = "password";
+        user.type = "text";
+        console.log("user-toggle=" + user.value);
+        user.type = "checkbox";
+        console.log("user-to-cb=" + user.type + ":" + user.value);
+        user.type = "text";
+        console.log("user-back=" + user.value);
+
+        const cb: any = doc.getElementById("cb");
+        console.log("cb-start=" + cb.checked);
+        cb.click();
+        cb.type = "checkbox";
+        console.log("cb-same=" + cb.checked);
+        cb.setAttribute("type", "text");
+        cb.type = "checkbox";
+        console.log("cb-toggle=" + cb.checked);
+
+        const rg: any = doc.getElementById("rg");
+        rg.value = "9";
+        rg.type = "range";
+        console.log("rg=" + rg.value);
+        rg.type = "text";
+        rg.type = "range";
+        console.log("rg-back=" + rg.value);
+
+        const sel: any = doc.getElementById("sel");
+        sel.selectedIndex = 1;
+        sel.type = "text";
+        console.log("sel=" + sel.value + ":" + sel.getAttribute("type") + ":" + sel.selectedIndex);
+
+        const note: any = doc.getElementById("note");
+        note.value = "typed";
+        note.setSelectionRange(1, 4);
+        note.type = "text";
+        console.log("note=" + note.value + ":" + note.selectionStart + ":" + note.selectionEnd +
+                    ":" + note.getAttribute("type"));
+        win.close();
+      });
+      win.loadHTML(HTML);
+      run();
+      `,
+    );
+
+    expect(value("user-toggle")).toBe("seedX");
+    expect(value("user-to-cb")).toBe("checkbox:seedX");
+    expect(value("user-back")).toBe("seedX");
+    expect(value("cb-start")).toBe("true");
+    expect(value("cb-same")).toBe("false");
+    expect(value("cb-toggle")).toBe("false");
+    expect(value("rg")).toBe("9");
+    expect(value("rg-back")).toBe("9");
+    expect(value("sel")).toBe("b:undefined:1");
+    expect(value("note")).toBe("typed:1:4:undefined");
+  });
+
   it("masks a password field's painted value", () => {
     const { value } = harness.compileAndRun(
       "form-password",

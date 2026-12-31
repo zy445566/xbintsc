@@ -118,6 +118,7 @@ int replace_range(Node *node, int start, int end, std::string text) {
   std::string before = xtgui::xt_form_utf16_slice(state->value, 0, (size_t)start);
   std::string after = xtgui::xt_form_utf16_slice(state->value, (size_t)end, (size_t)length);
   state->value = before + text + after;
+  state->value_dirty = true;
   int caret = start + (int)xtgui::xt_form_utf16_length(text);
   state->selection_start = caret;
   state->selection_end = caret;

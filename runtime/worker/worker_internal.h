@@ -15,8 +15,8 @@
  * `_spawnvp`/`CreateProcess` on Windows).
  *
  * A socket (rather than stdin/stdout pipes) is what makes the design portable:
- * the reactor selects on sockets on both platforms, Windows `select(2)` cannot
- * wait on pipe handles, and the worker's own `console.log` keeps using the
+ * the reactor polls sockets on both platforms, Windows `WSAPoll` cannot wait on
+ * pipe handles, and the worker's own `console.log` keeps using the
  * inherited stdout instead of corrupting a private protocol stream.
  */
 #ifndef XT_WORKER_INTERNAL_H

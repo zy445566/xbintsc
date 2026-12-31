@@ -45,13 +45,19 @@ static int xt_net_send_all(int fd, const unsigned char *data, size_t length) {
       continue;
     }
     if (written < 0 && xt_net_would_block()) {
-      fd_set writeSet;
-      FD_ZERO(&writeSet);
-      FD_SET(fd, &writeSet);
-      struct timeval timeout;
-      timeout.tv_sec = 2;
-      timeout.tv_usec = 0;
-      if (select(fd + 1, NULL, &writeSet, NULL, &timeout) <= 0) return -1;
+#if defined(_WIN32)
+      WSAPOLLFD entry;
+      entry.fd = (SOCKET)(uintptr_t)fd;
+      entry.events = POLLWRNORM;
+      entry.revents = 0;
+      if (WSAPoll(&entry, 1, 2000) <= 0) return -1;
+#else
+      struct pollfd entry;
+      entry.fd = fd;
+      entry.events = POLLOUT;
+      entry.revents = 0;
+      if (poll(&entry, 1, 2000) <= 0) return -1;
+#endif
       continue;
     }
     return -1;

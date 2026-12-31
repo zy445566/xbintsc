@@ -10,6 +10,7 @@
 
 import type { ExtensionRegistry } from "../extensions/registry.js";
 import { hashParts } from "./cache.js";
+import { FingerprintCache } from "./fingerprint-cache.js";
 import type { AppConfig } from "./config.js";
 import {
   compilerFingerprint,
@@ -31,6 +32,8 @@ export interface CacheKeyInput {
   readonly arch: string;
   readonly registry: ExtensionRegistry;
   readonly runtimeDir: string;
+  /** Directory for the persistent per-file fingerprint cache. */
+  readonly cacheDir?: string;
   readonly icon?: IconInfo;
   readonly app: AppConfig;
   /** Storage backend/path embedded into the binary (storage extension). */
@@ -54,6 +57,8 @@ export interface CacheKeyInput {
 /** The toolchain inputs that change the linked output. */
 export interface CacheKeyToolchain {
   readonly clang: string;
+  /** Parsed `clang --version`; an in-place compiler upgrade changes the output. */
+  readonly version?: string;
   readonly sdkRoot?: string;
   readonly linkerArgs: readonly string[];
 }
@@ -61,20 +66,22 @@ export interface CacheKeyToolchain {
 /** Hash every input that can change the produced binary. */
 export function buildCacheKey(input: CacheKeyInput): string {
   const { app, icon, pgo, storage, toolchain } = input;
-  return hashParts([
+  const fingerprints = new FingerprintCache(input.cacheDir, COMPILER_VERSION);
+  const key = hashParts([
     COMPILER_VERSION,
-    compilerFingerprint(),
+    compilerFingerprint(fingerprints),
     input.sourceText,
     input.emit,
     input.optimize,
     process.platform,
     input.arch,
     toolchain?.clang ?? "",
+    toolchain?.version ?? "",
     toolchain?.sdkRoot ?? "",
     [...(toolchain?.linkerArgs ?? [])].join(" "),
     registryFingerprint(input.registry),
-    runtimeFingerprint(input.runtimeDir),
-    vendoredRuntimeFingerprint(input.runtimeDir),
+    runtimeFingerprint(input.runtimeDir, fingerprints),
+    vendoredRuntimeFingerprint(input.runtimeDir, fingerprints),
     icon ? hashParts(["icon", icon.format, Buffer.from(icon.bytes).toString("base64")]) : "",
     app.name ?? "",
     String(app.bundle ?? false),
@@ -89,4 +96,6 @@ export function buildCacheKey(input: CacheKeyInput): string {
     pgo ? input.pgoDir : "",
     [...(input.features ?? [])].sort().join(","),
   ]);
+  fingerprints.save();
+  return key;
 }

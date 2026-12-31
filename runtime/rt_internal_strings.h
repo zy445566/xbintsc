@@ -23,6 +23,7 @@
  * `for...of` and `Array.from`). `xt_string_bytes` turns a cons node into a flat
  * one in place; treat the result as immutable and never write through a pointer
  * obtained from it. */
+struct xt_string_index;
 typedef struct xt_string {
   xt_header header;
   uint32_t length;
@@ -32,6 +33,8 @@ typedef struct xt_string {
   char *flat;
   struct xt_string *left;
   struct xt_string *right;
+  /* Lazily built UTF-16/code-point index for non-ASCII strings. */
+  struct xt_string_index *index;
 } xt_string;
 
 /* String allocation and access (xt_values.c). */
@@ -65,6 +68,8 @@ size_t xt_utf8_normalize_surrogates(char *data, size_t length);
 void xt_string_finish(xt_string *s);
 uint32_t xt_string_utf16_length(xt_string *s);
 uint32_t xt_string_code_point_count(xt_string *s);
+/* Drop a cached UTF-16/code-point index (after flattening or on GC sweep). */
+void xt_string_index_free(xt_string *s);
 /* UTF-16 code unit at `index`, or -1 when out of range. */
 int32_t xt_string_code_unit(xt_string *s, int32_t index);
 /* Unicode code point beginning at UTF-16 index `index` (combining a surrogate

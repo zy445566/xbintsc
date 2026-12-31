@@ -20,10 +20,14 @@ import { primitive, unionMembers, unwrap, type Type } from "./type-model.js";
 import type { TypeResolver } from "./type-system.js";
 
 export class Flow {
+  readonly overrides: Map<number, Type>;
+
   constructor(
     readonly parent?: Flow,
-    readonly overrides: ReadonlyMap<number, Type> = new Map(),
-  ) {}
+    overrides: ReadonlyMap<number, Type> = new Map(),
+  ) {
+    this.overrides = new Map(overrides);
+  }
 
   typeOf(symbolId: number): Type | undefined {
     return this.overrides.get(symbolId) ?? this.parent?.typeOf(symbolId);
@@ -31,6 +35,11 @@ export class Flow {
 
   with(overrides: ReadonlyMap<number, Type>): Flow {
     return new Flow(this, overrides);
+  }
+
+  /** Record the value type a successful assignment leaves in the variable. */
+  assign(symbolId: number, type: Type): void {
+    this.overrides.set(symbolId, type);
   }
 }
 
@@ -236,5 +245,8 @@ function matchesTypeof(type: Type, name: string): boolean {
 
 export function narrow(condition: Expression, truthy: boolean, flow: Flow, resolver: TypeResolver): Flow {
   const overrides = truthy ? positiveRefinement(condition, flow, resolver) : negativeRefinement(condition, flow, resolver);
-  return overrides.size > 0 ? flow.with(overrides) : flow;
+  /* Always enter a child flow, even without a new narrowing: an assignment
+   * inside this branch updates the child and must not leak to its sibling or
+   * to the flow after the branch. */
+  return flow.with(overrides);
 }

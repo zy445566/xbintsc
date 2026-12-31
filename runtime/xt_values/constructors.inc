@@ -22,6 +22,7 @@ xt_string *xt_string_alloc(size_t length) {
   s->flat[length] = '\0';
   s->left = NULL;
   s->right = NULL;
+  s->index = NULL;
   return s;
 }
 

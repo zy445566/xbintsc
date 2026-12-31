@@ -218,6 +218,46 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  gui-pr:
+    name: GUI/media gate (pull request)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install the GUI build dependencies and clang 16 (Linux)
+        run: |
+          sudo sh scripts/install-gui-deps.sh
+          sudo apt-get update && sudo apt-get install -y clang-16 lld-16
+          echo "xbintsc_CLANG=clang-16" >> "$GITHUB_ENV"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Fetch vendored sources
+        uses: ./.github/actions/vendor-sources
+
+      - name: Build the GUI archive
+        run: npm run gui
+
+      - name: Build the media archive
+        run: npm run media
+
+      - name: Run the GUI example and e2e tests (Linux, Xvfb)
+        env:
+          XT_GUI_AUTOCLOSE_MS: "1500"
+        run: |
+          set -euo pipefail
+          xvfb-run -a --server-args="-screen 0 1280x720x24" \
+            npx tsx src/cli/main.ts run examples/gui/hello.ts --ext gui --out build/examples
+          xvfb-run -a --server-args="-screen 0 1280x720x24" npx vitest run tests/e2e/gui
+
   compile-examples:
     name: Compile examples (${{ matrix.os }})
     if: github.event_name != 'pull_request'
@@ -496,6 +536,17 @@ jobs:
             exit 0
           }
 
+      # The package job runs on the same commit and toolchain; reuse these
+      # archives there instead of compiling SDL/FFmpeg a second time.
+      - name: Upload the GUI and media archives
+        if: runner.os != 'Windows' || runner.arch == 'X64'
+        uses: actions/upload-artifact@v7
+        with:
+          name: runtime-gui-${{ runner.os }}-${{ runner.arch }}
+          path: runtime/lib
+          if-no-files-found: error
+          retention-days: 7
+
   self-host:
     name: Self-host (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -620,7 +671,7 @@ jobs:
   package:
     name: Package (${{ matrix.os }})
     if: github.event_name != 'pull_request'
-    needs: self-host
+    needs: [self-host, compile-examples]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -646,26 +697,19 @@ jobs:
         if: runner.os == 'macOS'
         uses: ./.github/actions/xcode-baseline
 
-      # This job builds the GUI archive too, so it needs the same X11/Wayland
-      # toolchain the compile-examples job installs. Omitting it is what made
-      # SDL3 configure itself without a window backend and abort here.
-      # clang 16 is the oldest supported compiler: it builds the published
-      # runtime/gui/media archives and proves the documented minimum.
-      - name: Install the GUI build dependencies and clang 16 (Linux)
+      # clang 16 is the oldest supported compiler and builds the published
+      # runtime/TLS archives. GUI/media archives are reused from compile-examples.
+      - name: Install clang 16 (Linux)
         if: runner.os == 'Linux'
         run: |
-          sudo sh scripts/install-gui-deps.sh
           sudo apt-get update && sudo apt-get install -y clang-16 lld-16
           echo "xbintsc_CLANG=clang-16" >> "$GITHUB_ENV"
 
-      # This job builds the GUI/media archives too, so it needs the same Visual
-      # Studio toolchain as compile-examples (vcvarsall + its bundled LLVM) and
-      # GNU make for FFmpeg's configure on x64.
+      # The runtime and TLS archives still need the same Visual Studio
+      # toolchain as compile-examples (vcvarsall + its bundled LLVM).
       - name: Set up the Visual Studio toolchain (Windows)
         if: runner.os == 'Windows'
         uses: ./.github/actions/vs-toolchain
-        with:
-          make: "true"
 
       - run: npm ci
 
@@ -691,52 +735,6 @@ jobs:
           $drive = (Get-Item $env:GITHUB_WORKSPACE).PSDrive
           "free space on $($drive.Name): $([math]::Round($drive.Free / 1GB, 1)) GB"
 
-      # Same version-keyed FFmpeg tarball cache as `compile-examples`: this job
-      # builds the published `media` archive, so a flaky ffmpeg.org handshake
-      # must not decide whether a release can be assembled.
-      - name: Cache the FFmpeg release tarball
-        if: runner.os != 'Windows' || runner.arch == 'X64'
-        uses: actions/cache@v5
-        with:
-          path: vendor/ffmpeg-*.tar.xz
-          key: ffmpeg-source-${{ env.FFMPEG_VERSION }}
-
-      - name: Cache the GUI and media vendored libraries
-        if: runner.os != 'Windows'
-        uses: actions/cache@v5
-        with:
-          path: |
-            vendor/SDL
-            vendor/freetype
-            vendor/harfbuzz
-            vendor/glslang
-            vendor/spirv-cross
-            vendor/ffmpeg
-          key: gui-vendor-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-gui.ts', 'scripts/build-media.ts') }}
-
-      - name: Cache the Windows GUI and media sources
-        if: runner.os == 'Windows' && runner.arch == 'X64'
-        uses: actions/cache@v5
-        with:
-          path: |
-            vendor/SDL
-            vendor/freetype
-            vendor/harfbuzz
-            vendor/glslang
-            vendor/spirv-cross
-            vendor/ffmpeg
-            vendor/ffmpeg-build-msvc/dist
-          key: windows-vendor-${{ runner.arch }}-${{ hashFiles('scripts/build-gui.ts', 'scripts/build-media.ts') }}
-
-      # Same installed-FFmpeg-prefix cache as `compile-examples` (see the long
-      # comment there): a hit skips configure/make for the published archive.
-      - name: Cache the installed FFmpeg prefix
-        if: runner.os != 'Windows'
-        uses: actions/cache@v5
-        with:
-          path: vendor/ffmpeg-build/dist
-          key: ffmpeg-dist-${{ runner.os }}-${{ runner.arch }}-${{ env.FFMPEG_VERSION }}-${{ hashFiles('scripts/build-media.ts') }}
-
       - name: Download the self-hosted compiler
         uses: actions/download-artifact@v8
         with:
@@ -750,16 +748,16 @@ jobs:
       - name: Build the TLS and HTTP/2 archives
         run: npm run tls
 
-      # `package-release` copies all of `runtime/`, so the GUI and media archives
-      # built here ship automatically. Windows x64 is built and shipped; Windows
-      # arm64 still skips (FFmpeg's MSVC arm64 build is not validated yet).
-      - name: Build the GUI archive
+      # `package-release` copies all of `runtime/`, so these archives ship
+      # automatically. They were built once by compile-examples on this commit.
+      # Windows arm64 still has no GUI/media archives (FFmpeg's MSVC arm64 build
+      # is not validated yet).
+      - name: Download the GUI and media archives
         if: runner.os != 'Windows' || runner.arch == 'X64'
-        run: npm run gui
-
-      - name: Build the media archive
-        if: runner.os != 'Windows' || runner.arch == 'X64'
-        run: npm run media
+        uses: actions/download-artifact@v8
+        with:
+          name: runtime-gui-${{ runner.os }}-${{ runner.arch }}
+          path: runtime/lib
 
       # The archives ship to users, so prove they target the documented floor
       # instead of trusting the environment variable to survive every build

@@ -132,6 +132,7 @@ size_t xt_utf8_normalize_surrogates(char *data, size_t length) {
 
 void xt_string_finish(xt_string *s) {
   if (!s || !s->flat) return;
+  xt_string_index_free(s);
   size_t length = xt_utf8_normalize_surrogates(s->flat, s->length);
   s->length = (uint32_t)length;
   s->flat[length] = '\0';
@@ -160,12 +161,91 @@ static int xt_string_is_ascii(xt_string *s) {
   return s->length == xt_string_utf16_length(s);
 }
 
-int32_t xt_string_code_unit(xt_string *s, int32_t index) {
-  if (!s || index < 0 || (uint32_t)index >= s->length) return -1;
-  if (xt_string_is_ascii(s)) return (int32_t)(unsigned char)xt_string_bytes(s)[index];
+/* Non-ASCII indexing uses a small lazy index of code-point checkpoints. One
+ * entry per 64 UTF-16 units / code points bounds every lookup to at most a
+ * fixed-size decode window instead of walking the whole string from 0. */
+#define XT_STRING_INDEX_STRIDE 64
+
+typedef struct {
+  uint32_t unit;
+  uint32_t offset;
+} xt_string_unit_checkpoint;
+
+typedef struct {
+  uint32_t offset;
+} xt_string_point_checkpoint;
+
+typedef struct xt_string_index {
+  uint32_t unit_count;
+  uint32_t point_count;
+  xt_string_unit_checkpoint *units;
+  xt_string_point_checkpoint *points;
+} xt_string_index;
+
+void xt_string_index_free(xt_string *s) {
+  if (!s || !s->index) return;
+  free(s->index->units);
+  free(s->index->points);
+  free(s->index);
+  s->index = NULL;
+}
+
+static xt_string_index *xt_string_index_for(xt_string *s) {
+  if (s->index) return s->index;
+  uint32_t units = xt_string_utf16_length(s);
+  uint32_t points = xt_string_code_point_count(s);
   const char *bytes = xt_string_bytes(s);
+  uint32_t unit_count = (units + XT_STRING_INDEX_STRIDE - 1) / XT_STRING_INDEX_STRIDE;
+  uint32_t point_count = (points + XT_STRING_INDEX_STRIDE - 1) / XT_STRING_INDEX_STRIDE;
+  if (!bytes || unit_count == 0) return NULL;
+  xt_string_index *index = (xt_string_index *)calloc(1, sizeof(xt_string_index));
+  if (!index) abort();
+  index->units = (xt_string_unit_checkpoint *)calloc(unit_count, sizeof(xt_string_unit_checkpoint));
+  index->points = (xt_string_point_checkpoint *)calloc(point_count, sizeof(xt_string_point_checkpoint));
+  if (!index->units || (point_count > 0 && !index->points)) {
+    fprintf(stderr, "xbintsc: out of memory indexing string\n");
+    abort();
+  }
+  index->unit_count = unit_count;
+  index->point_count = point_count;
+  uint32_t next_unit = 0;
+  uint32_t next_point = 0;
+  uint32_t unit = 0;
+  uint32_t point = 0;
   size_t offset = 0;
-  int32_t unit = 0;
+  while (offset < s->length) {
+    size_t width = 0;
+    uint32_t code = xt_utf8_decode(bytes + offset, s->length - offset, &width);
+    uint32_t width_units = code >= 0x10000 ? 2 : 1;
+    while (next_unit < unit_count && next_unit * XT_STRING_INDEX_STRIDE < unit + width_units) {
+      index->units[next_unit].unit = unit;
+      index->units[next_unit].offset = (uint32_t)offset;
+      next_unit++;
+    }
+    if (next_point < point_count && next_point * XT_STRING_INDEX_STRIDE == point) {
+      index->points[next_point].offset = (uint32_t)offset;
+      next_point++;
+    }
+    unit += width_units;
+    point++;
+    offset += width;
+  }
+  s->index = index;
+  return index;
+}
+
+int32_t xt_string_code_unit(xt_string *s, int32_t index) {
+  if (!s || index < 0) return -1;
+  if (xt_string_is_ascii(s)) {
+    return (uint32_t)index < s->length ? (int32_t)(unsigned char)xt_string_bytes(s)[index] : -1;
+  }
+  if ((uint32_t)index >= xt_string_utf16_length(s)) return -1;
+  xt_string_index *index_data = xt_string_index_for(s);
+  if (!index_data) return -1;
+  uint32_t bucket = (uint32_t)index / XT_STRING_INDEX_STRIDE;
+  size_t offset = index_data->units[bucket].offset;
+  int32_t unit = (int32_t)index_data->units[bucket].unit;
+  const char *bytes = xt_string_bytes(s);
   while (offset < s->length) {
     size_t width = 0;
     uint32_t code = xt_utf8_decode(bytes + offset, s->length - offset, &width);
@@ -186,9 +266,13 @@ int32_t xt_string_code_unit(xt_string *s, int32_t index) {
 int32_t xt_string_code_point_at(xt_string *s, int32_t index) {
   if (!s || index < 0) return -1;
   if (xt_string_is_ascii(s)) return index < (int32_t)s->length ? (int32_t)(unsigned char)xt_string_bytes(s)[index] : -1;
+  if ((uint32_t)index >= xt_string_utf16_length(s)) return -1;
+  xt_string_index *index_data = xt_string_index_for(s);
+  if (!index_data) return -1;
+  uint32_t bucket = (uint32_t)index / XT_STRING_INDEX_STRIDE;
+  size_t offset = index_data->units[bucket].offset;
+  int32_t unit = (int32_t)index_data->units[bucket].unit;
   const char *bytes = xt_string_bytes(s);
-  size_t offset = 0;
-  int32_t unit = 0;
   while (offset < s->length) {
     size_t width = 0;
     uint32_t code = xt_utf8_decode(bytes + offset, s->length - offset, &width);
@@ -239,9 +323,13 @@ xt_value xt_string_code_point_value(xt_string *s, int32_t index) {
     return index < (int32_t)s->length
                ? xt_string_from_code_point((uint32_t)(unsigned char)xt_string_bytes(s)[index])
                : XT_UNDEFINED;
+  if ((uint32_t)index >= xt_string_code_point_count(s)) return XT_UNDEFINED;
+  xt_string_index *index_data = xt_string_index_for(s);
+  if (!index_data) return XT_UNDEFINED;
+  uint32_t bucket = (uint32_t)index / XT_STRING_INDEX_STRIDE;
+  size_t offset = index_data->points[bucket].offset;
+  int32_t point = (int32_t)(bucket * XT_STRING_INDEX_STRIDE);
   const char *bytes = xt_string_bytes(s);
-  size_t offset = 0;
-  int32_t point = 0;
   while (offset < s->length) {
     size_t width = 0;
     uint32_t code = xt_utf8_decode(bytes + offset, s->length - offset, &width);
@@ -266,14 +354,18 @@ xt_value xt_string_slice_units(xt_string *s, int32_t start, int32_t end) {
   }
 
   const char *bytes = xt_string_bytes(s);
+  xt_string_index *index_data = xt_string_index_for(s);
+  if (!index_data) return xt_string_from_cstr("");
+  uint32_t bucket = (uint32_t)start / XT_STRING_INDEX_STRIDE;
+  size_t offset = index_data->units[bucket].offset;
+  int32_t unit = (int32_t)index_data->units[bucket].unit;
   /* Splitting a surrogate pair expands four bytes into two three-byte WTF-8
    * halves, so leave two bytes of headroom. */
   char *out = (char *)malloc((size_t)s->length + 8);
   if (!out) abort();
   size_t length = 0;
-  size_t offset = 0;
-  int32_t unit = 0;
   while (offset < s->length) {
+    if (unit >= end) break;
     size_t width = 0;
     uint32_t code = xt_utf8_decode(bytes + offset, s->length - offset, &width);
     if (code >= 0x10000) {
@@ -300,9 +392,13 @@ xt_value xt_string_slice_units(xt_string *s, int32_t start, int32_t end) {
 int32_t xt_string_byte_offset(xt_string *s, int32_t unit_index) {
   if (!s || unit_index <= 0) return 0;
   if (xt_string_is_ascii(s)) return unit_index < (int32_t)s->length ? unit_index : (int32_t)s->length;
+  if ((uint32_t)unit_index >= xt_string_utf16_length(s)) return (int32_t)s->length;
+  xt_string_index *index_data = xt_string_index_for(s);
+  if (!index_data) return (int32_t)s->length;
+  uint32_t bucket = (uint32_t)unit_index / XT_STRING_INDEX_STRIDE;
+  size_t offset = index_data->units[bucket].offset;
+  int32_t unit = (int32_t)index_data->units[bucket].unit;
   const char *bytes = xt_string_bytes(s);
-  size_t offset = 0;
-  int32_t unit = 0;
   while (offset < s->length) {
     if (unit >= unit_index) return (int32_t)offset;
     size_t width = 0;
@@ -319,9 +415,18 @@ int32_t xt_string_unit_offset(xt_string *s, int32_t byte_offset) {
   if (!s || byte_offset <= 0) return 0;
   if ((uint32_t)byte_offset >= s->length) return (int32_t)xt_string_utf16_length(s);
   if (xt_string_is_ascii(s)) return byte_offset;
+  xt_string_index *index_data = xt_string_index_for(s);
+  if (!index_data) return 0;
+  uint32_t low = 0;
+  uint32_t high = index_data->unit_count;
+  while (low + 1 < high) {
+    uint32_t middle = low + (high - low) / 2;
+    if (index_data->units[middle].offset <= (uint32_t)byte_offset) low = middle;
+    else high = middle;
+  }
+  size_t offset = index_data->units[low].offset;
+  int32_t unit = (int32_t)index_data->units[low].unit;
   const char *bytes = xt_string_bytes(s);
-  size_t offset = 0;
-  int32_t unit = 0;
   while (offset < (size_t)byte_offset && offset < s->length) {
     size_t width = 0;
     uint32_t code = xt_utf8_decode(bytes + offset, s->length - offset, &width);

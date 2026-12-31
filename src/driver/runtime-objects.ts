@@ -91,6 +91,8 @@ export interface RuntimeObjects {
 export interface RuntimeObjectsOptions {
   readonly runner: Runner;
   readonly clang: string;
+  /** Parsed `clang --version`; part of the object cache key. */
+  readonly clangVersion?: string;
   readonly runtimeDir: string;
   readonly cacheDir: string;
   readonly registry: ExtensionRegistry;
@@ -117,7 +119,7 @@ export interface RuntimeObjectsOptions {
  * that group's C sources. Missing archives fall back to compiling the sources.
  */
 export function ensureRuntimeObjects(options: RuntimeObjectsOptions): RuntimeObjects {
-  const { runner, clang, runtimeDir, cacheDir, registry, preferPrebuilt, env, lto, pgo, pgoDir } = options;
+  const { runner, clang, clangVersion, runtimeDir, cacheDir, registry, preferPrebuilt, env, lto, pgo, pgoDir } = options;
   const optimization = optimizationFlags(lto, pgo, pgoDir);
   /* The sysroot joins the extra flags (and therefore the cache key): objects
      compiled against a different SDK are a different artifact. */
@@ -162,6 +164,7 @@ export function ensureRuntimeObjects(options: RuntimeObjectsOptions): RuntimeObj
       headerStamp,
       body,
       clang,
+      clangVersion ?? "",
       process.platform,
     ]);
     const objectPath = join(cacheDir, `${tag}-${key}.o`);

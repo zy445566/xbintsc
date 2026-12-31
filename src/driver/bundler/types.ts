@@ -53,6 +53,13 @@ export interface BundleResult {
   readonly moduleCount: number;
 }
 
+/** An already parsed and bound entry, reused by the graph probe. */
+export interface EntryProbe {
+  readonly text: string;
+  readonly sourceFile: SourceFileNode;
+  readonly bind: BindResult;
+}
+
 export interface PackageJson {
   readonly main?: string;
   readonly module?: string;

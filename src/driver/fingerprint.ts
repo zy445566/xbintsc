@@ -7,31 +7,46 @@
  * cannot express these, because the freshness check runs before compilation.
  */
 
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionRegistry } from "../extensions/registry.js";
 import { artifactPath } from "../canonical.js";
 import { hashParts } from "./cache.js";
+import type { FingerprintCache, FingerprintFile } from "./fingerprint-cache.js";
+
+function digestFile(path: string): string {
+  return createHash("sha256").update(readFileSync(path)).digest("hex");
+}
+
+function fingerprintFiles(
+  cache: FingerprintCache | undefined,
+  key: string,
+  files: readonly FingerprintFile[],
+): string {
+  if (cache) return cache.fingerprint(key, files, digestFile);
+  const parts: string[] = [];
+  for (const file of files) parts.push(file.part, digestFile(file.path));
+  return hashParts(parts);
+}
 
 /** Runtime sources, headers and `#include`d `.inc` fragments, plus prebuilt archives. */
-export function runtimeFingerprint(runtimeDir: string): string {
+export function runtimeFingerprint(runtimeDir: string, cache?: FingerprintCache): string {
   if (!existsSync(runtimeDir)) return "";
-  const parts: string[] = [];
+  const files: FingerprintFile[] = [];
   const walk = (dir: string): void => {
     for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
       const full = join(dir, entry.name);
       if (entry.isDirectory()) {
         walk(full);
-      } else if (/\.(c|h|inc)$/.test(entry.name)) {
-        parts.push(entry.name, readFileSync(full, "utf8"));
       } else {
-        parts.push(entry.name, readFileSync(full).toString("base64"));
+        files.push({ part: artifactPath(relative(runtimeDir, full)), path: full });
       }
     }
   };
   walk(runtimeDir);
-  return hashParts(parts);
+  return fingerprintFiles(cache, `runtime:${resolve(runtimeDir)}`, files);
 }
 
 /**
@@ -44,18 +59,19 @@ export function runtimeFingerprint(runtimeDir: string): string {
  * `stb`/`nanosvg` are baked into `gui.a`, whose content the registry
  * fingerprint already covers.
  */
-export function vendoredRuntimeFingerprint(runtimeDir: string): string {
+export function vendoredRuntimeFingerprint(runtimeDir: string, cache?: FingerprintCache): string {
   const vendorDir = resolve(runtimeDir, "..", "vendor");
-  const parts: string[] = [];
+  const files: FingerprintFile[] = [];
   for (const name of ["miniz", "sqlite3", "wasm3", "utf8proc"]) {
     const dir = join(vendorDir, name);
     if (!existsSync(dir)) continue;
     for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
       if (!entry.isFile()) continue;
-      parts.push(name, entry.name, readFileSync(join(dir, entry.name)).toString("base64"));
+      const full = join(dir, entry.name);
+      files.push({ part: `${name}/${entry.name}`, path: full });
     }
   }
-  return hashParts(parts);
+  return fingerprintFiles(cache, `vendored:${vendorDir}`, files);
 }
 
 /**
@@ -68,25 +84,25 @@ export function vendoredRuntimeFingerprint(runtimeDir: string): string {
  * check fails there and the version alone keys the cache — which is correct,
  * because release automation keeps it in sync with package.json.
  */
-export function compilerFingerprint(): string {
+export function compilerFingerprint(cache?: FingerprintCache): string {
   try {
     // In a checkout this module is `<root>/src/driver/fingerprint.ts`.
     const sourceRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
     if (!existsSync(join(sourceRoot, "codegen", "llvm.ts"))) return "";
     if (!existsSync(join(sourceRoot, "driver", "compiler.ts"))) return "";
-    const parts: string[] = [];
+    const files: FingerprintFile[] = [];
     const walk = (dir: string): void => {
       for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
         const full = join(dir, entry.name);
         if (entry.isDirectory()) {
           walk(full);
         } else if (entry.name.endsWith(".ts")) {
-          parts.push(artifactPath(relative(sourceRoot, full)), readFileSync(full, "utf8"));
+          files.push({ part: artifactPath(relative(sourceRoot, full)), path: full });
         }
       }
     };
     walk(sourceRoot);
-    return hashParts(parts);
+    return fingerprintFiles(cache, `compiler:${sourceRoot}`, files);
   } catch {
     // A self-hosted or packaged compiler may not expose its sources.
     return "";

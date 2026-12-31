@@ -32,13 +32,12 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { gunzipSync, inflateRawSync } from "node:zlib";
 import { downloadTarball } from "./fetch-tarball.js";
+import { VENDOR_PACKAGES, type VendorPackage } from "./vendor-packages.js";
+
+export { VENDOR_PACKAGES, type VendorPackage };
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const vendorDir = join(root, "vendor");
-
-/** The vendored packages, each a directory under `vendor/`. */
-export const VENDOR_PACKAGES = ["stb", "nanosvg", "miniz", "sqlite3", "wasm3", "utf8proc"] as const;
-export type VendorPackage = (typeof VENDOR_PACKAGES)[number];
 
 interface VendoredFile {
   readonly package: Exclude<VendorPackage, "sqlite3" | "wasm3" | "utf8proc">;

@@ -13,9 +13,12 @@ void xt_gc_release(xt_header *header) {
   const size_t block_size = (size_t)header->size;
   const int pooled = (header->flags & XT_GC_POOLED) != 0;
   switch (header->kind) {
-    case XT_OBJECT_KIND_STRING:
-      free(((xt_string *)header)->flat);
+    case XT_OBJECT_KIND_STRING: {
+      xt_string *string = (xt_string *)header;
+      xt_string_index_free(string);
+      free(string->flat);
       break;
+    }
     case XT_OBJECT_KIND_BIGINT:
       free(((xt_bigint *)header)->limbs);
       break;
@@ -67,4 +70,3 @@ void xt_gc_release(xt_header *header) {
     free(header);
   }
 }
-

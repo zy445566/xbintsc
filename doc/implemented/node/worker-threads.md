@@ -78,7 +78,7 @@ EOF.
 
 ## Platform notes
 
-The transport is a loopback TCP socket (Windows `select(2)` only accepts
+The transport is a loopback TCP socket (Windows `WSAPoll` only accepts
 sockets, so pipes would need a second implementation). POSIX uses
 `fork`/`execvp` and `waitpid(WNOHANG)`; Windows uses `_spawnvp(_P_NOWAIT)` and
 `WaitForSingleObject` on the process handle. The port and a random handshake

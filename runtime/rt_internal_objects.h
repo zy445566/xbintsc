@@ -118,9 +118,12 @@ void xt_array_reserve(xt_array *array, uint32_t needed);
 /* Object helpers used by the standard library. */
 xt_object *xt_as_object(xt_value value);
 xt_property *xt_object_find_property(xt_object *obj, xt_value key);
+/* Physical property positions in JavaScript's canonical own-key order; the
+ * caller frees the returned array. */
+uint32_t *xt_object_key_order(xt_object *obj, uint32_t *out_count);
 /* Hidden-class helpers. `xt_object_shape_changed` rebuilds the shape after a
- * property was inserted out of order or deleted. `xt_shape_empty` stays local
- * to xt_containers.c, which is why it has no prototype here. */
+ * property was deleted. `xt_shape_empty` stays local to xt_containers.c, which
+ * is why it has no prototype here. */
 xt_shape *xt_shape_transition(xt_shape *parent, xt_value key);
 void xt_object_shape_changed(xt_object *obj);
 

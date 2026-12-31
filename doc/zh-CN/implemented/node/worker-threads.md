@@ -70,7 +70,7 @@ worker 运行期间父进程保持存活。worker 拥有 `message` 监听器（�
 
 ## 平台差异
 
-传输层是回环 TCP socket（Windows 的 `select(2)` 只接受 socket，管道需要另一套
+传输层是回环 TCP socket（Windows 的 `WSAPoll` 只接受 socket，管道需要另一套
 实现）。POSIX 使用 `fork`/`execvp` 与 `waitpid(WNOHANG)`；Windows 使用
 `_spawnvp(_P_NOWAIT)` 与进程句柄上的 `WaitForSingleObject`。端口与随机握手
 token 通过环境变量传递，因此 Windows 上 `workerData` 上限为 32 KiB。

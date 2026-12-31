@@ -199,6 +199,7 @@ export function build(entryPath: string, options: BuildOptions = {}): BuildResul
     arch: process.arch,
     registry,
     runtimeDir,
+    cacheDir,
     icon,
     app,
     storage,

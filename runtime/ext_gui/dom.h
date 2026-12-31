@@ -34,9 +34,16 @@ struct Attr {
 struct FormState {
   std::string value;
   bool initialized = false;
+  /** Browser "dirty value flag": once typing or `value =` sets the live value,
+   * later `value`/`type` attribute changes leave it alone until form reset. */
+  bool value_dirty = false;
   /** `checkbox`/`radio` state (the `checked` attribute is only the default). */
   bool checked = false;
+  /** True once `checked` has been seeded from the attribute. */
   bool checked_initialized = false;
+  /** Browser "dirty checkedness flag": set by user activation or `checked =`;
+   * later `checked` attribute changes do not overwrite the live state. */
+  bool checked_dirty = false;
   /** Selection in UTF-16 code units, like the DOM's `selectionStart`/`End`. */
   int selection_start = 0;
   int selection_end = 0;

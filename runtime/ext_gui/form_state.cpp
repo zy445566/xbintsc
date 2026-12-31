@@ -35,35 +35,6 @@ std::string trimAscii(const std::string &text) {
   return text.substr(begin, end - begin);
 }
 
-/** Decode one UTF-8/WTF-8 code point; invalid bytes are taken verbatim. */
-uint32_t decodeCodePoint(const std::string &text, size_t offset, size_t *width) {
-  const unsigned char *s = (const unsigned char *)text.data();
-  size_t length = text.size();
-  unsigned char c = s[offset];
-  if (c < 0x80) {
-    *width = 1;
-    return c;
-  }
-  if ((c & 0xE0) == 0xC0 && offset + 1 < length) {
-    *width = 2;
-    return ((uint32_t)(c & 0x1F) << 6) | (s[offset + 1] & 0x3F);
-  }
-  if ((c & 0xF0) == 0xE0 && offset + 2 < length) {
-    *width = 3;
-    return ((uint32_t)(c & 0x0F) << 12) | ((uint32_t)(s[offset + 1] & 0x3F) << 6) |
-           (s[offset + 2] & 0x3F);
-  }
-  if ((c & 0xF8) == 0xF0 && offset + 3 < length) {
-    *width = 4;
-    return ((uint32_t)(c & 0x07) << 18) | ((uint32_t)(s[offset + 1] & 0x3F) << 12) |
-           ((uint32_t)(s[offset + 2] & 0x3F) << 6) | (s[offset + 3] & 0x3F);
-  }
-  *width = 1;
-  return c;
-}
-
-int codePointUnits(uint32_t code) { return code >= 0x10000 ? 2 : 1; }
-
 void collectOptions(const Node *node, std::vector<const Node *> *out) {
   if (node->isElement() && node->isTag("option")) out->push_back(node);
   for (const std::unique_ptr<Node> &child : node->children) collectOptions(child.get(), out);
@@ -236,10 +207,73 @@ const Node *xt_form_selected_option(const Node *select) {
   return option;
 }
 
+/** The default an `<input>`'s live value gets from its `value` attribute and
+ * type (`checkbox`/`radio` default to "on", `range` to "50", `color` to
+ * "#000000"). */
+static std::string input_default_value(const Node *node) {
+  const std::string *value = node->attr("value");
+  std::string type = xt_form_type(node);
+  if (type == "checkbox" || type == "radio") return value != nullptr ? *value : "on";
+  if (type == "range") return value != nullptr ? *value : "50";
+  if (type == "color") return value != nullptr ? *value : "#000000";
+  return value != nullptr ? *value : "";
+}
+
+/** Re-read the selected `<option>` attributes into a `<select>`'s live state. */
+static void sync_select_from_attributes(Node *select) {
+  if (select == nullptr || select->form == nullptr) return;
+  FormState &state = *select->form;
+  std::vector<const Node *> options;
+  collectOptions(select, &options);
+  int selected = -1;
+  for (size_t i = 0; i < options.size(); i++) {
+    if (options[i]->attr("selected") != nullptr) {
+      selected = (int)i;
+      break;
+    }
+  }
+  if (selected < 0 && !options.empty()) selected = 0;
+  state.selected_index = selected;
+  const Node *option = optionAt(select, selected);
+  state.value = option != nullptr ? xt_form_option_value(option) : "";
+}
+
+/** A control that becomes checkable after it was initialised as another type
+ * still needs its checkedness seeded from the `checked` attribute once.
+ * Afterwards the live state wins; changing `type` must never reset it. */
+static void ensure_checked_initialized(const Node *node, FormState *state) {
+  if (state == nullptr || state->checked_initialized || !xt_form_is_checkable(node)) return;
+  state->checked = node->attr("checked") != nullptr;
+  state->checked_initialized = true;
+}
+
+/** Browser semantics: while the user/script has not made the value dirty, the
+ * live value follows the `value` attribute (input) or text content (textarea).
+ * Once dirty, attribute/content writes leave it alone until form reset. */
+static void sync_live_value_from_default(Node *node, FormState *state) {
+  if (state == nullptr || state->value_dirty) return;
+  std::string next;
+  if (xt_form_is_input(node)) {
+    next = input_default_value(node);
+  } else if (xt_form_is_textarea(node)) {
+    collectText(node, &next);
+  } else {
+    return;
+  }
+  if (next == state->value) return;
+  state->value = next;
+  int length = (int)xt_form_utf16_length(next);
+  state->selection_start = length;
+  state->selection_end = length;
+  state->selection_direction = 0;
+}
+
 FormState *xt_form_state(Node *node) {
   if (!xt_form_is_control(node)) return nullptr;
   if (!node->form) node->form = std::unique_ptr<FormState>(new FormState());
   if (!node->form->initialized) xt_form_init(node);
+  ensure_checked_initialized(node, node->form.get());
+  sync_live_value_from_default(node, node->form.get());
   return node->form.get();
 }
 
@@ -253,44 +287,23 @@ void xt_form_init(Node *node) {
   if (!node->form) node->form = std::unique_ptr<FormState>(new FormState());
   FormState &state = *node->form;
   if (xt_form_is_textarea(node)) {
-    std::string text;
-    collectText(node, &text);
-    state.value = text;
+    state.value.clear();
+    collectText(node, &state.value);
   } else if (xt_form_is_select(node)) {
-    std::vector<const Node *> options;
-    collectOptions(node, &options);
-    int selected = -1;
-    for (size_t i = 0; i < options.size(); i++) {
-      if (options[i]->attr("selected") != nullptr) {
-        selected = (int)i;
-        break;
-      }
-    }
-    if (selected < 0 && !options.empty()) selected = 0;
-    state.selected_index = selected;
-    const Node *option = optionAt(node, selected);
-    state.value = option != nullptr ? xt_form_option_value(option) : "";
+    sync_select_from_attributes(node);
   } else {
-    std::string type = xt_form_type(node);
-    if (type == "checkbox" || type == "radio") {
+    if (xt_form_is_checkable(node)) {
       state.checked = node->attr("checked") != nullptr;
       state.checked_initialized = true;
-      const std::string *value = node->attr("value");
-      state.value = value != nullptr ? *value : "on";
-    } else if (type == "range") {
-      const std::string *value = node->attr("value");
-      state.value = value != nullptr ? *value : "50";
-    } else if (type == "color") {
-      const std::string *value = node->attr("value");
-      state.value = value != nullptr ? *value : "#000000";
-    } else {
-      const std::string *value = node->attr("value");
-      state.value = value != nullptr ? *value : "";
     }
+    state.value = input_default_value(node);
   }
   state.selection_start = (int)xt_form_utf16_length(state.value);
   state.selection_end = state.selection_start;
+  state.selection_direction = 0;
   state.initialized = true;
+  state.value_dirty = false;
+  state.checked_dirty = false;
 }
 
 std::string xt_form_value(const Node *node) {
@@ -306,6 +319,7 @@ std::string xt_form_value(const Node *node) {
 void xt_form_set_value(Node *node, const std::string &value) {
   FormState *state = xt_form_state(node);
   if (state == nullptr) return;
+  state->value_dirty = true;
   if (xt_form_is_select(node)) {
     std::vector<const Node *> options;
     collectOptions(node, &options);
@@ -337,7 +351,41 @@ void xt_form_set_checked(Node *node, bool checked) {
   if (state == nullptr) return;
   state->checked = checked;
   state->checked_initialized = true;
+  state->checked_dirty = true;
   if (checked && xt_form_type(node) == "radio") xt_form_radio_group_set(node);
+}
+
+void xt_form_set_selected_index(Node *node, int index) {
+  FormState *state = xt_form_state(node);
+  if (state == nullptr || !xt_form_is_select(node)) return;
+  std::vector<const Node *> options;
+  collectOptions(node, &options);
+  if (index < 0 || (size_t)index >= options.size()) index = options.empty() ? -1 : 0;
+  state->selected_index = index;
+  state->value = index >= 0 ? xt_form_option_value(options[(size_t)index]) : "";
+}
+
+void xt_form_attribute_changed(Node *node, const std::string &name) {
+  if (node == nullptr || !node->isElement()) return;
+  if (name == "selected" && node->isTag("option")) {
+    Node *select = node->parent;
+    while (select != nullptr && !xt_form_is_select(select)) select = select->parent;
+    if (select == nullptr || select->form == nullptr || !select->form->initialized) return;
+    sync_select_from_attributes(select);
+    return;
+  }
+  if (node->form == nullptr || !node->form->initialized) return;
+  FormState &state = *node->form;
+  if (name == "checked") {
+    if (!xt_form_is_checkable(node) || state.checked_dirty) return;
+    bool checked = node->attr("checked") != nullptr;
+    if (state.checked == checked) return;
+    state.checked = checked;
+    if (checked && xt_form_type(node) == "radio") xt_form_radio_group_set(node);
+  }
+  /* `value`/`type` on an input and textarea text are picked up lazily by
+   * `sync_live_value_from_default` while the value is not dirty; every other
+   * attribute is presentation/reflection only and must not touch live state. */
 }
 
 bool xt_form_radio_group_set(Node *node) {
@@ -439,98 +487,6 @@ void xt_form_intrinsic_size(const Node *node, const XtStyle &style, float *width
   int size = intAttribute(node, "size", 20, 1);
   *width = char_width * (float)size;
   *height = line_height + 2.0f;
-}
-
-/* -- UTF-8 / UTF-16 ------------------------------------------------------- */
-
-size_t xt_form_utf16_length(const std::string &text) {
-  size_t units = 0;
-  size_t offset = 0;
-  while (offset < text.size()) {
-    size_t width = 0;
-    uint32_t code = decodeCodePoint(text, offset, &width);
-    units += (size_t)codePointUnits(code);
-    offset += width;
-  }
-  return units;
-}
-
-size_t xt_form_utf16_byte(const std::string &text, size_t units) {
-  size_t offset = 0;
-  size_t current = 0;
-  while (offset < text.size()) {
-    if (current >= units) return offset;
-    size_t width = 0;
-    uint32_t code = decodeCodePoint(text, offset, &width);
-    int count = codePointUnits(code);
-    /* A target inside a surrogate pair snaps to the code point's first byte;
-     * UTF-8 cannot represent half of a supplementary character. */
-    if (current + (size_t)count > units) return offset;
-    current += (size_t)count;
-    offset += width;
-  }
-  return text.size();
-}
-
-size_t xt_form_utf16_index(const std::string &text, size_t bytes) {
-  size_t offset = 0;
-  size_t units = 0;
-  while (offset < text.size() && offset < bytes) {
-    size_t width = 0;
-    uint32_t code = decodeCodePoint(text, offset, &width);
-    units += (size_t)codePointUnits(code);
-    offset += width;
-  }
-  return units;
-}
-
-std::string xt_form_utf16_slice(const std::string &text, size_t start_units, size_t end_units) {
-  size_t begin = xt_form_utf16_byte(text, start_units);
-  size_t end = xt_form_utf16_byte(text, end_units);
-  if (end <= begin) return "";
-  return text.substr(begin, end - begin);
-}
-
-size_t xt_form_utf16_prev(const std::string &text, size_t units) {
-  if (units == 0) return 0;
-  size_t offset = 0;
-  size_t current = 0;
-  size_t previous = 0;
-  while (offset < text.size() && current < units) {
-    size_t width = 0;
-    uint32_t code = decodeCodePoint(text, offset, &width);
-    previous = current;
-    current += (size_t)codePointUnits(code);
-    offset += width;
-  }
-  return previous;
-}
-
-size_t xt_form_utf16_next(const std::string &text, size_t units) {
-  size_t offset = 0;
-  size_t current = 0;
-  while (offset < text.size()) {
-    size_t width = 0;
-    uint32_t code = decodeCodePoint(text, offset, &width);
-    int count = codePointUnits(code);
-    if (current >= units) return current + (size_t)count;
-    current += (size_t)count;
-    offset += width;
-  }
-  return current;
-}
-
-std::string xt_form_mask(const std::string &text) {
-  static const char kBullet[] = "\xE2\x80\xA2";
-  std::string out;
-  size_t offset = 0;
-  while (offset < text.size()) {
-    size_t width = 0;
-    (void)decodeCodePoint(text, offset, &width);
-    out.append(kBullet, 3);
-    offset += width;
-  }
-  return out;
 }
 
 }  // namespace xtgui

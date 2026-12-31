@@ -21,6 +21,7 @@
 
 #include "dom_api_internal.h"
 
+#include "form_state.h"
 #include "warnings.h"
 
 #include <cctype>
@@ -117,16 +118,19 @@ void set_attribute_raw(xtgui::Node *node, const std::string &name, const std::st
   for (xtgui::Attr &attr : node->attrs) {
     if (attr.name == name) {
       attr.value = value;
+      xtgui::xt_form_attribute_changed(node, name);
       return;
     }
   }
   node->attrs.push_back({name, value});
+  xtgui::xt_form_attribute_changed(node, name);
 }
 
 void remove_attribute_raw(xtgui::Node *node, const std::string &name) {
   for (auto it = node->attrs.begin(); it != node->attrs.end(); ++it) {
     if (it->name == name) {
       node->attrs.erase(it);
+      xtgui::xt_form_attribute_changed(node, name);
       return;
     }
   }

@@ -51,6 +51,14 @@ std::string xt_form_value(const Node *node);
 void xt_form_set_value(Node *node, const std::string &value);
 bool xt_form_checked(const Node *node);
 void xt_form_set_checked(Node *node, bool checked);
+/** Set a `<select>`'s live choice by option index (out-of-range selects the
+ * first option, or -1 when there are none). Does not touch attributes. */
+void xt_form_set_selected_index(Node *node, int index);
+/** Called after a content attribute is written/removed. Only `checked` on
+ * checkbox/radio (while not dirty) and `selected` on `<option>` change live
+ * form state, matching the DOM's attribute-change steps; every other attribute
+ * is purely presentational/reflected and never touches `FormState`. */
+void xt_form_attribute_changed(Node *node, const std::string &name);
 /** Uncheck every other radio in the same group (same `name`). Returns true when
  * something changed. */
 bool xt_form_radio_group_set(Node *node);

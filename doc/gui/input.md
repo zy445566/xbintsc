@@ -70,6 +70,18 @@ user.disabled = true;
   default). `<textarea>` reads its default from its text content and `<select>`
   from the selected/first `<option>`. Assigning `value` moves the caret to the
   end, as browsers do.
+- **Changing attributes or properties** is reflection-only for presentational
+  attributes (`class`, `style`, `id`, `name`, `placeholder`, `disabled`, …): it
+  never re-initialises the control, so the live value, selection/caret,
+  checkedness and a `<select>`'s chosen option survive any such write, including
+  a `type` change (and re-assigning the same type). Like a browser, the `value`/
+  `checked` attributes (and a `<textarea>`'s text content) update the live
+  state only while the control is not dirty; once typing or `.value =` /
+  `.checked =` sets it, attribute writes leave it alone until a form reset. A
+  `<select>` follows its `<option selected>` attributes. `type` is assignable on
+  `<input>`/`<button>`; on `<select>`/`<textarea>` it is read-only and assignment
+  is ignored. A control that first becomes `checkbox`/`radio` seeds `checked`
+  from its `checked` attribute.
 - **`selectionStart` / `selectionEnd` / `selectionDirection`**,
   `setSelectionRange(start, end, direction)` and `select()` use UTF-16 code-unit
   offsets (the DOM convention), backed by UTF-8 storage.

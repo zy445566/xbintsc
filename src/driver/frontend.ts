@@ -12,6 +12,7 @@ import { DiagnosticBag } from "../diagnostics/diagnostic.js";
 import { SourceFile } from "../diagnostics/source.js";
 import { readSourceText, sourceTextBytes } from "../diagnostics/source-text.js";
 import { Parser } from "../parser/parser.js";
+import { bind } from "../binder/binder.js";
 import { generate } from "../codegen/llvm.js";
 import { SyntaxKind, type SourceFileNode } from "../ast/nodes.js";
 import { bundleModules } from "./modules.js";
@@ -65,13 +66,14 @@ export function parseEntry(
   const absoluteEntry = resolve(entryPath);
   const sourceText = readSourceText(absoluteEntry);
   const file = new SourceFile(absoluteEntry, sourceText);
-  /* This first parse only decides whether the file is a module. When it is,
-   * `bundleModules` parses the same text again into the same bag, so a parse
-   * error would be reported twice; roll the probe's diagnostics back before
-   * handing the file to the bundler. */
+  /* This first parse decides whether the file is a module. A clean module's
+   * tree and binding are handed to the bundler so the entry is not read, parsed
+   * and bound again. A failed probe rolls its diagnostics back and lets the
+   * bundler reparse so the syntax error is still reported exactly once. */
   const probeMark = diagnostics.mark();
   const parser = new Parser(file, diagnostics);
   let sourceFile = parser.parseSourceFile();
+  const probeClean = !diagnostics.hasErrors;
   const isModule =
     sourceFile.statements.some(
       (statement) =>
@@ -82,7 +84,15 @@ export function parseEntry(
   let cacheText = sourceText;
   if (isModule) {
     diagnostics.reset(probeMark);
-    const bundled = bundleModules(absoluteEntry, diagnostics, externalModuleSpecifiers(registry), registry.assetLoaders(), moduleOverrides);
+    const entryProbe = probeClean ? { text: sourceText, sourceFile, bind: bind(sourceFile) } : undefined;
+    const bundled = bundleModules(
+      absoluteEntry,
+      diagnostics,
+      externalModuleSpecifiers(registry),
+      registry.assetLoaders(),
+      moduleOverrides,
+      entryProbe,
+    );
     if (bundled) {
       sourceFile = bundled.sourceFile;
       cacheText = bundled.text;

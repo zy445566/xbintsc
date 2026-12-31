@@ -46,7 +46,7 @@ import {
   renameReferences,
   topLevelSymbols,
 } from "./symbols.js";
-import type { BundleResult, ModuleRecord } from "./types.js";
+import type { BundleResult, EntryProbe, ModuleRecord } from "./types.js";
 
 export function bundleModules(
   entryPath: string,
@@ -54,8 +54,9 @@ export function bundleModules(
   externalSpecifiers: ReadonlySet<string> = new Set(),
   assetLoaders: Readonly<Record<string, AssetLoader>> = {},
   moduleOverrides?: Readonly<Record<string, string>>,
+  entryProbe?: EntryProbe,
 ): BundleResult | undefined {
-  const records = loadGraph(entryPath, diagnostics, externalSpecifiers, assetLoaders, moduleOverrides);
+  const records = loadGraph(entryPath, diagnostics, externalSpecifiers, assetLoaders, moduleOverrides, entryProbe);
   if (!records) return undefined;
 
   const byPath = new Map(records.map((record) => [record.path, record]));

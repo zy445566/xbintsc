@@ -218,6 +218,46 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  gui-pr:
+    name: GUI/media gate (pull request)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install the GUI build dependencies and clang 16 (Linux)
+        run: |
+          sudo sh scripts/install-gui-deps.sh
+          sudo apt-get update && sudo apt-get install -y clang-16 lld-16
+          echo "xbintsc_CLANG=clang-16" >> "$GITHUB_ENV"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Fetch vendored sources
+        uses: ./.github/actions/vendor-sources
+
+      - name: Build the GUI archive
+        run: npm run gui
+
+      - name: Build the media archive
+        run: npm run media
+
+      - name: Run the GUI example and e2e tests (Linux, Xvfb)
+        env:
+          XT_GUI_AUTOCLOSE_MS: "1500"
+        run: |
+          set -euo pipefail
+          xvfb-run -a --server-args="-screen 0 1280x720x24" \
+            npx tsx src/cli/main.ts run examples/gui/hello.ts --ext gui --out build/examples
+          xvfb-run -a --server-args="-screen 0 1280x720x24" npx vitest run tests/e2e/gui
+
   compile-examples:
     name: Compile examples (${{ matrix.os }})
     if: github.event_name != 'pull_request'

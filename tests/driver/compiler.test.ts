@@ -275,6 +275,28 @@ describe("build", () => {
     expect(forced.cached).toBe(false);
   });
 
+  it("does not reuse an output replaced by another cached build", () => {
+    const directory = temporaryDirectory();
+    const entry = join(directory, "main.ts");
+    const outDir = join(directory, "out");
+    const cacheDir = join(directory, ".cache");
+    const options = { emit: "ir" as const, outDir, cacheDir };
+
+    writeFileSync(entry, 'console.log("A");');
+    const first = build(entry, options);
+    const irA = readFileSync(first.outputPath, "utf8");
+
+    writeFileSync(entry, 'console.log("B");');
+    const second = build(entry, options);
+    const irB = readFileSync(second.outputPath, "utf8");
+    expect(irB).not.toBe(irA);
+
+    writeFileSync(entry, 'console.log("A");');
+    const third = build(entry, options);
+    expect(third.cached).toBe(false);
+    expect(readFileSync(third.outputPath, "utf8")).toBe(irA);
+  });
+
   it("honours xbintsc_CACHE_DIR when no cacheDir is given", () => {
     const directory = temporaryDirectory();
     const entry = join(directory, "main.ts");

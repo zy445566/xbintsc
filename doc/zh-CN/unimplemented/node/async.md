@@ -4,7 +4,7 @@
 
 已实现部分：
 
-- 核心事件循环 `runtime/xt_loop.c`（`select(2)` 反应堆），`net` / `dgram` / `http` 均构建于其上。
+- 核心事件循环 `runtime/xt_loop.c`（`poll(2)`/`WSAPoll` 反应堆），`net` / `dgram` / `http` 均构建于其上。
 - 异步 I/O offload `runtime/xt_async_io.c`：阻塞的文件与 HTTP 客户端工作在工作线程池（默认 4 个，可用 `UV_THREADPOOL_SIZE` / `XT_ASYNC_WORKERS` 配置）上执行，并在 reactor 上完成，因此 `fs/promises` 与 `fetch` 不会卡住定时器或套接字。
 - `Promise`、`async` / `await` 已可用（见核心文档），`fs/promises` 返回从 reactor settle 的 Promise，其 I/O 方法接受 `{ signal }` 取消。
 - 定时器已作为全局函数提供：`setTimeout` / `clearTimeout` / `setInterval` / `clearInterval` 运行在核心反应堆上，并在仍有定时器时保持进程存活。

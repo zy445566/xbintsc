@@ -3,7 +3,7 @@
  *
  * JavaScript's `await` can suspend an `async` body on a pending promise, but
  * the host still has to provide the work that eventually settles it. Sockets
- * and timers are readiness based and live directly on the `select(2)` reactor;
+ * and timers are readiness based and live directly on the poll reactor;
  * file I/O and DNS have no portable readiness notification, so they run on a
  * small pool of worker threads and report back through the same reactor.
  *

@@ -33,9 +33,9 @@ void xt_set_unhandled_rejection_handler(xt_unhandled_rejection_handler handler);
 int xt_promise_report_unhandled(void);
 
 /* -- host event loop ------------------------------------------------------ */
-/* A small select(2) reactor for host extensions (node's net/dgram/http). The
- * generated `main` calls `xt_run_event_loop()` after the program body so I/O
- * callbacks can fire; it returns once no descriptors remain registered. */
+/* A small poll(2)/WSAPoll reactor for host extensions (node's net/dgram/http).
+ * The generated `main` calls `xt_run_event_loop()` after the program body so
+ * I/O callbacks can fire; it returns once no descriptors remain registered. */
 #define XT_IO_READ 1
 #define XT_IO_WRITE 2
 typedef void (*xt_io_handler)(void *userdata, int events);
@@ -62,7 +62,7 @@ int xt_loop_poll(int timeout_ms);
 
 /**
  * A host-provided main loop. When set, `xt_run_event_loop` delegates to it
- * instead of blocking on `select(2)`. This lets an extension drive the process
+ * instead of blocking in `poll(2)`/`WSAPoll`. This lets an extension drive the process
  * main loop (e.g. a window toolkit on the UI thread) while still pumping the
  * reactor through `xt_loop_poll`. Call with `NULL` to restore the default.
  */

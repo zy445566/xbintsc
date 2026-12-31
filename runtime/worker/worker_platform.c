@@ -16,7 +16,7 @@
  *   setenv/unsetenv                _putenv_s
  *
  * The control channel is a loopback TCP socket on both platforms: Windows
- * `select(2)` only accepts sockets, and one transport keeps the protocol
+ * `WSAPoll` only accepts sockets, and one transport keeps the protocol
  * single. The worker's stdout/stderr stay inherited, so `console.log` inside a
  * worker still reaches the terminal and never corrupts the protocol.
  */
@@ -39,10 +39,9 @@ typedef int xt_socklen_t;
 #include <arpa/inet.h>
 #include <fcntl.h>
 #include <netinet/in.h>
+#include <poll.h>
 #include <signal.h>
-#include <sys/select.h>
 #include <sys/socket.h>
-#include <sys/time.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -227,34 +226,32 @@ long xt_wrk_recv_some(int fd, char *data, size_t capacity) {
 
 /* Used only on shutdown, to give a queued reply a chance to leave the socket
  * before it is closed. */
-int xt_wrk_wait_writable(int fd, int timeout_ms) {
-  fd_set write_set;
-  FD_ZERO(&write_set);
+static int xt_wrk_wait(int fd, int write, int timeout_ms) {
 #if defined(_WIN32)
-  FD_SET((SOCKET)(uintptr_t)fd, &write_set);
+  WSAPOLLFD entry;
+  entry.fd = (SOCKET)(uintptr_t)fd;
+  entry.events = (SHORT)(write ? POLLWRNORM : POLLRDNORM);
 #else
-  FD_SET(fd, &write_set);
+  struct pollfd entry;
+  entry.fd = fd;
+  entry.events = (short)(write ? POLLOUT : POLLIN);
 #endif
-  struct timeval timeout;
-  timeout.tv_sec = timeout_ms / 1000;
-  timeout.tv_usec = (timeout_ms % 1000) * 1000;
-  return select(fd + 1, NULL, &write_set, NULL, &timeout) > 0;
+  entry.revents = 0;
+#if defined(_WIN32)
+  return WSAPoll(&entry, 1, timeout_ms) > 0;
+#else
+  return poll(&entry, 1, timeout_ms) > 0;
+#endif
+}
+
+int xt_wrk_wait_writable(int fd, int timeout_ms) {
+  return xt_wrk_wait(fd, 1, timeout_ms);
 }
 
 /* Wait for data (or EOF) when a link is drained outside the reactor, e.g. after
  * its process was reaped. 1 when readable. */
 int xt_wrk_wait_readable(int fd, int timeout_ms) {
-  fd_set read_set;
-  FD_ZERO(&read_set);
-#if defined(_WIN32)
-  FD_SET((SOCKET)(uintptr_t)fd, &read_set);
-#else
-  FD_SET(fd, &read_set);
-#endif
-  struct timeval timeout;
-  timeout.tv_sec = timeout_ms / 1000;
-  timeout.tv_usec = (timeout_ms % 1000) * 1000;
-  return select(fd + 1, &read_set, NULL, NULL, &timeout) > 0;
+  return xt_wrk_wait(fd, 0, timeout_ms);
 }
 
 /* -- processes ------------------------------------------------------------ */

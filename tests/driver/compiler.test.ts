@@ -275,6 +275,26 @@ describe("build", () => {
     expect(forced.cached).toBe(false);
   });
 
+  it("writes emitted IR to an explicit output path", () => {
+    const directory = temporaryDirectory();
+    const entry = join(directory, "main.ts");
+    const outDir = join(directory, "out");
+    const cacheDir = join(directory, ".cache");
+    const output = join(directory, "custom.ll");
+    writeFileSync(entry, "console.log(42);");
+    writeFileSync(output, "old contents");
+
+    const first = build(entry, { emit: "ir", outDir, cacheDir, output });
+    expect(first.outputPath).toBe(output);
+    expect(first.irPath).toBe(output);
+    expect(readFileSync(output, "utf8")).not.toBe("old contents");
+    expect(readFileSync(output, "utf8")).toContain("@xt_add");
+
+    const second = build(entry, { emit: "ir", outDir, cacheDir, output });
+    expect(second.cached).toBe(true);
+    expect(readFileSync(output, "utf8")).toBe(readFileSync(first.outputPath, "utf8"));
+  });
+
   it("honours xbintsc_CACHE_DIR when no cacheDir is given", () => {
     const directory = temporaryDirectory();
     const entry = join(directory, "main.ts");

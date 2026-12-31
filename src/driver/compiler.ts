@@ -259,7 +259,10 @@ export function build(entryPath: string, options: BuildOptions = {}): BuildResul
    * but clang writes the *executable* to `outputPath`, and a missing parent
    * directory there makes the link fail with `LNK1104: cannot open file`. */
   mkdirSync(dirname(outputPath), { recursive: true });
-  const irPath = resolve(outDir, basename(absoluteEntry, extname(absoluteEntry)) + ".ll");
+  /* `emit: "ir"` writes the only requested artifact. For object/executable
+   * builds the IR is an intermediate that stays in `outDir`. */
+  const irPath =
+    emit === "ir" ? outputPath : resolve(outDir, basename(absoluteEntry, extname(absoluteEntry)) + ".ll");
   writeFileSync(irPath, ir);
 
   if (emit === "ir") {

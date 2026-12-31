@@ -4,7 +4,7 @@
 
 Implemented:
 
-- Core event loop `runtime/xt_loop.c` (a `select(2)` reactor); `net` / `dgram` / `http` are all built on it.
+- Core event loop `runtime/xt_loop.c` (a `poll(2)`/`WSAPoll` reactor); `net` / `dgram` / `http` are all built on it.
 - Async I/O offload `runtime/xt_async_io.c`: blocking file and HTTP-client work runs on a worker pool (four threads by default, `UV_THREADPOOL_SIZE` / `XT_ASYNC_WORKERS` configurable) and completes on the reactor, so `fs/promises` and `fetch` do not stall timers or sockets.
 - `Promise`, `async` / `await` are available (see the core documents); `fs/promises` returns Promises that settle from the reactor, and its I/O methods accept `{ signal }` cancellation.
 - Timers are available as globals: `setTimeout` / `clearTimeout` / `setInterval` / `clearInterval` run on the core reactor and keep the process alive until no timer remains.

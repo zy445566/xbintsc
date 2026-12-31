@@ -94,8 +94,8 @@ files still receive UTF-8 bytes. Console output also enables
 | `destroy()` | stops reading |
 | `isTTY` / `isRaw` / `fd` / `readable` | stream state |
 
-A blocking read runs on the async I/O worker pool (the reactor's `select(2)`
-cannot watch a console or a pipe on Windows), and its completion — which runs on
+A blocking read runs on the async I/O worker pool (Windows `WSAPoll` watches
+only sockets, not a console or a pipe), and its completion — which runs on
 the main thread — decodes the bytes and emits `data` with a string chunk of at
 most 4096 bytes. End of input emits `end` and then `close`.
 

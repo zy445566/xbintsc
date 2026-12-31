@@ -324,48 +324,51 @@ static void xt_promise_settle(xt_promise *promise, int state, xt_value value) {
 
 static xt_value xt_promise_run_reactions(void) {
   while (xt_microtask_head < xt_microtask_count) {
-    xt_reaction *reaction = xt_microtasks[xt_microtask_head++];
+    /* Keep the executing reaction at the head of the queue until it finishes.
+     * The GC root provider scans [head, count), so advancing `head` before the
+     * handler would drop `reaction->result` (and, for an async coroutine,
+     * `reaction->async`) from the roots while JavaScript is allocating. */
+    xt_reaction *reaction = xt_microtasks[xt_microtask_head];
     if (reaction->job) {
       /* A thenable adoption job: no source promise, it only settles `result`. */
       reaction->job(reaction);
-      free(reaction);
-      continue;
-    }
-    xt_promise *promise = reaction->promise;
-    if (reaction->async) {
+    } else if (reaction->async) {
       /* A suspended `async` coroutine: resume it with the settled value. It
        * runs until it completes or awaits another pending promise. */
       void *async = reaction->async;
+      xt_promise *promise = reaction->promise;
       int rejected = promise->state == XT_PROMISE_REJECTED;
       xt_value settled = promise->value;
-      free(reaction);
       xt_async_wake(async, settled, rejected);
-      continue;
-    }
-    xt_value handler = promise->state == XT_PROMISE_FULFILLED ? reaction->on_fulfilled : reaction->on_rejected;
-    if (XT_IS_FUNCTION(handler)) {
-      xt_value arg = promise->value;
-      xt_value out;
-      /* A `.then` / `.catch` / `.finally` callback that throws must reject the
-       * derived promise, not escape the microtask queue. Example: a `.catch`
-       * handler that rethrows an AbortError (coding-agent's
-       * queueAvailabilityRefresh) used to terminate the whole program with
-       * "Uncaught Error: This operation was aborted". */
-      void *frame = xt_try_enter();
-      if (xt_try_setjmp(frame) == 0) {
-        out = xt_closure_call(handler, 1, &arg);
-        xt_try_leave(frame);
-        xt_promise_resolve_into(reaction->result, out);
-      } else {
-        xt_value error = xt_try_exception(frame);
-        xt_try_leave(frame);
-        xt_promise_settle(reaction->result, XT_PROMISE_REJECTED, error);
-      }
-    } else if (promise->state == XT_PROMISE_FULFILLED) {
-      xt_promise_settle(reaction->result, XT_PROMISE_FULFILLED, promise->value);
     } else {
-      xt_promise_settle(reaction->result, XT_PROMISE_REJECTED, promise->value);
+      xt_promise *promise = reaction->promise;
+      xt_value handler =
+          promise->state == XT_PROMISE_FULFILLED ? reaction->on_fulfilled : reaction->on_rejected;
+      if (XT_IS_FUNCTION(handler)) {
+        xt_value arg = promise->value;
+        xt_value out;
+        /* A `.then` / `.catch` / `.finally` callback that throws must reject the
+         * derived promise, not escape the microtask queue. Example: a `.catch`
+         * handler that rethrows an AbortError (coding-agent's
+         * queueAvailabilityRefresh) used to terminate the whole program with
+         * "Uncaught Error: This operation was aborted". */
+        void *frame = xt_try_enter();
+        if (xt_try_setjmp(frame) == 0) {
+          out = xt_closure_call(handler, 1, &arg);
+          xt_try_leave(frame);
+          xt_promise_resolve_into(reaction->result, out);
+        } else {
+          xt_value error = xt_try_exception(frame);
+          xt_try_leave(frame);
+          xt_promise_settle(reaction->result, XT_PROMISE_REJECTED, error);
+        }
+      } else if (promise->state == XT_PROMISE_FULFILLED) {
+        xt_promise_settle(reaction->result, XT_PROMISE_FULFILLED, promise->value);
+      } else {
+        xt_promise_settle(reaction->result, XT_PROMISE_REJECTED, promise->value);
+      }
     }
+    xt_microtasks[xt_microtask_head++] = NULL;
     free(reaction);
   }
   xt_microtask_head = 0;

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -34,26 +34,52 @@ describe("BuildCache", () => {
     expect(cache.isFresh("key", ["/does/not/exist"])).toBe(false);
   });
 
-  it("treats an entry as fresh only when its outputs exist", () => {
+  it("treats an entry as fresh only while its outputs keep the recorded content", () => {
     const directory = temporaryDirectory();
     const output = join(directory, "out.bin");
+    writeFileSync(output, "one");
     const cache = new BuildCache(directory);
     cache.record("key", [output]);
-    expect(cache.isFresh("key", [output])).toBe(false);
-    writeFileSync(output, "x");
     expect(cache.isFresh("key", [output])).toBe(true);
+    writeFileSync(output, "two");
+    expect(cache.isFresh("key", [output])).toBe(false);
   });
 
   it("persists entries across instances", () => {
     const directory = temporaryDirectory();
     const output = join(directory, "artifact");
+    writeFileSync(output, "x");
     const first = new BuildCache(directory);
     first.record("key", [output]);
     first.save();
-    expect(first.isFresh("key", [output])).toBe(false); // output missing
-    writeFileSync(output, "x");
     const second = new BuildCache(directory);
     expect(second.isFresh("key", [output])).toBe(true);
+  });
+
+  it("fingerprints directory outputs recursively", () => {
+    const directory = temporaryDirectory();
+    const bundle = join(directory, "App.app");
+    mkdirSync(bundle);
+    writeFileSync(join(bundle, "binary"), "one");
+    const cache = new BuildCache(directory);
+    cache.record("key", [bundle]);
+    expect(cache.isFresh("key", [bundle])).toBe(true);
+    writeFileSync(join(bundle, "binary"), "two");
+    expect(cache.isFresh("key", [bundle])).toBe(false);
+  });
+
+  it("treats entries from before output fingerprints as stale", () => {
+    const directory = temporaryDirectory();
+    const output = join(directory, "artifact");
+    writeFileSync(output, "x");
+    writeFileSync(
+      join(directory, "build-cache.json"),
+      JSON.stringify({
+        version: 1,
+        entries: { key: { key: "key", outputs: [output], createdAt: 1 } },
+      }),
+    );
+    expect(new BuildCache(directory).isFresh("key", [output])).toBe(false);
   });
 
   it("clears entries", () => {

@@ -221,9 +221,10 @@ static void xt_object_append_dynamic_keys(xt_object *obj, xt_value value, xt_val
 /*
  * JavaScript enumerates own string keys in a canonical order: array-index
  * keys (the canonical decimal form of an integer in [0, 2^32 - 2]) first, in
- * ascending numeric order, then the remaining keys in insertion order. We keep
- * the physical property array in exactly that order so every consumer
- * (`Object.keys`, `for...in`, `JSON.stringify`, ...) is correct for free.
+ * ascending numeric order, then the remaining keys in insertion order. The
+ * physical property array is kept in insertion order so every new property is
+ * one O(1) append and one shape transition; `xt_object_key_order` synthesizes
+ * the canonical enumeration order for its consumers.
  */
 static int xt_key_is_array_index(xt_string *key, uint32_t *out) {
   if (key->length == 0 || key->length > 10) return 0;
@@ -240,40 +241,19 @@ static int xt_key_is_array_index(xt_string *key, uint32_t *out) {
   return 1;
 }
 
-/* Insert a new property for `key`, preserving JavaScript key order. Symbols
- * are not array indices and simply append in insertion order. */
+/* Append a new property for `key`. Shapes and inline caches index the physical
+ * insertion order; enumeration applies JavaScript's numeric-key ordering on
+ * top of it instead of moving property slots on every insert. */
 static xt_property *xt_object_insert_property(xt_object *obj, xt_value key) {
   XT_PROFILE_TICK(XT_PROFILE_OBJECT_INSERT);
-  uint32_t index = 0;
-  uint32_t position = obj->count;
-  if (XT_IS_STRING(key) && xt_key_is_array_index(xt_as_string(key), &index)) {
-    for (uint32_t i = 0; i < obj->count; i++) {
-      uint32_t existing = 0;
-      xt_value existingKey = obj->properties[i].key;
-      if (!XT_IS_STRING(existingKey) ||
-          !xt_key_is_array_index(xt_as_string(existingKey), &existing)) {
-        position = i; /* first non-index key: the integer prefix ends here */
-        break;
-      }
-      if (existing > index) {
-        position = i;
-        break;
-      }
-    }
-  }
-  uint32_t oldCount = obj->count;
   xt_object_reserve(obj, obj->count + 1);
-  for (uint32_t i = obj->count; i > position; i--) obj->properties[i] = obj->properties[i - 1];
-  xt_property *prop = &obj->properties[position];
+  xt_property *prop = &obj->properties[obj->count];
   prop->key = key;
   prop->value = XT_UNDEFINED;
   prop->getter = XT_UNDEFINED;
   prop->setter = XT_UNDEFINED;
   obj->count++;
-  /* Appending follows a transition; inserting an integer key into the middle
-   * reorders the list, so rebuild the canonical shape from the new layout. */
-  if (position == oldCount && obj->shape) obj->shape = xt_shape_transition(obj->shape, key);
-  else xt_object_shape_changed(obj);
+  if (obj->shape) obj->shape = xt_shape_transition(obj->shape, key);
   return prop;
 }
 

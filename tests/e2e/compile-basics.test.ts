@@ -107,6 +107,31 @@ describeE2E("end-to-end basics", (harness) => {
     );
   });
 
+  it("orders numeric keys after out-of-order bulk insertion", () => {
+    const source = `
+      const o: any = {};
+      for (let i = 200; i >= 0; i--) o[i] = i;
+      o.a = 1;
+      o["01"] = 2;
+      console.log(Object.keys(o).slice(0, 3).join(","), Object.keys(o).slice(-3).join(","));
+
+      const s: any = {};
+      s[10] = "ten";
+      s.b = 1;
+      s[2] = "two";
+      s.a = 2;
+      console.log(s);
+      console.log(JSON.stringify(s));
+    `;
+    expect(runProgram(source)).toBe(
+      [
+        "0,1,2 200,a,01",
+        "{ '2': 'two', '10': 'ten', b: 1, a: 2 }",
+        '{"2":"two","10":"ten","b":1,"a":2}',
+      ].join("\n"),
+    );
+  });
+
   it("supports switch statements with fall-through", () => {
     const source = `
       function size(n: number): string {

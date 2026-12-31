@@ -52,4 +52,19 @@ describeE2E("end-to-end compilation (GC and promises)", (harness) => {
     `;
     expect(runProgram(source, { env: { XT_GC_THRESHOLD: "65536" } })).toBe("count 60 v59 30 true");
   });
+
+  it("keeps a reaction's derived promise alive while its handler allocates", () => {
+    const source = `
+      let completed = 0;
+      for (let i = 0; i < 200; i++) {
+        queueMicrotask(() => {
+          let total = 0;
+          for (let j = 0; j < 200; j++) total += ({ i, text: "x" + j }).text.length;
+          if (total > 0) completed++;
+        });
+      }
+      setTimeout(() => console.log("completed", completed), 10);
+    `;
+    expect(runProgram(source, { env: { XT_GC_THRESHOLD: "1" } })).toBe("completed 200");
+  });
 });

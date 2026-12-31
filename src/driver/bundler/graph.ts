@@ -5,8 +5,8 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, extname } from "node:path";
-import { SyntaxKind, type ExportDeclaration, type ImportAttribute, type ImportDeclaration, type NamedExports, type Statement } from "../../ast/nodes.js";
-import { bind } from "../../binder/binder.js";
+import { SyntaxKind, type ExportDeclaration, type ImportAttribute, type ImportDeclaration, type NamedExports, type SourceFileNode, type Statement } from "../../ast/nodes.js";
+import { bind, type BindResult } from "../../binder/binder.js";
 import { DiagnosticBag, DiagnosticCode } from "../../diagnostics/diagnostic.js";
 import { SourceFile } from "../../diagnostics/source.js";
 import { sourceTextFromBytes } from "../../diagnostics/source-text.js";
@@ -25,7 +25,7 @@ import {
 import { classifyDependency } from "./resolve.js";
 import { collectRequireSites, isNodeModulesPath, usesCommonJS } from "./commonjs.js";
 import { collectDynamicImportSites } from "./dynamic-import.js";
-import type { ModuleRecord, OriginRange } from "./types.js";
+import type { EntryProbe, ModuleRecord, OriginRange } from "./types.js";
 
 /** One import/re-export edge: its specifier plus any `with` attributes. */
 interface ModuleEdge {
@@ -86,6 +86,7 @@ export function loadGraph(
   externalSpecifiers: ReadonlySet<string>,
   assetLoaders: Readonly<Record<string, AssetLoader>> = {},
   moduleOverrides?: Readonly<Record<string, string>>,
+  entryProbe?: EntryProbe,
 ): ModuleRecord[] | undefined {
   const records = new Map<string, ModuleRecord>();
   const order: ModuleRecord[] = [];
@@ -186,51 +187,59 @@ export function loadGraph(
     }
     stack.push(path);
     const loader = assetLoaders[extension];
-    /* A text asset is normalised from UTF-8; a binary asset loader (`.wasm`)
-     * receives one Latin-1 code unit per byte so no byte can be replaced. */
-    const fileBytes = readFileSync(path);
     let text: string;
     let originRanges: readonly OriginRange[] | undefined;
-    if (kind) {
-      /* An explicit `type` wins over an extension loader: `"./page.html"` with
-       * `type: "text"` embeds the page source, not the gui HTML module. */
-      const loaded = typedModuleSource(kind, path, fileBytes);
-      if (loaded.source === undefined) {
-        diagnostics.error(DiagnosticCode.CodegenError, loaded.error ?? `Cannot load '${path}' as '${kind}'`, range, fromPath);
-        failed = true;
-        stack.pop();
-        return undefined;
-      }
-      text = loaded.source;
-    } else if (loader) {
-      const raw = loader.binary === true
-        ? fileBytes.toString("latin1")
-        : sourceTextFromBytes(fileBytes);
-      try {
-        const loaded = loader(path, raw);
-        text = loaded.moduleSource;
-        originRanges = loaded.sourceRanges;
-      } catch (error) {
-        diagnostics.error(
-          DiagnosticCode.CodegenError,
-          error instanceof Error ? error.message : String(error),
-        );
-        failed = true;
-        stack.pop();
-        return undefined;
-      }
-    } else if (extension === ".json") {
-      // `resolveJsonModule`: a JSON file imports as a module whose default
-      // export is the parsed value. JSON is a subset of expression syntax, so
-      // `export default <json>;` is always valid TypeScript.
-      text = `export default ${sourceTextFromBytes(fileBytes)};\n`;
+    let sourceFile: SourceFileNode;
+    let bindResult: BindResult;
+    if (entryProbe && path === entryPath && kind === undefined && effective === undefined && !loader) {
+      text = entryProbe.text;
+      sourceFile = entryProbe.sourceFile;
+      bindResult = entryProbe.bind;
     } else {
-      text = sourceTextFromBytes(fileBytes);
+      /* A text asset is normalised from UTF-8; a binary asset loader (`.wasm`)
+       * receives one Latin-1 code unit per byte so no byte can be replaced. */
+      const fileBytes = readFileSync(path);
+      if (kind) {
+        /* An explicit `type` wins over an extension loader: `"./page.html"` with
+         * `type: "text"` embeds the page source, not the gui HTML module. */
+        const loaded = typedModuleSource(kind, path, fileBytes);
+        if (loaded.source === undefined) {
+          diagnostics.error(DiagnosticCode.CodegenError, loaded.error ?? `Cannot load '${path}' as '${kind}'`, range, fromPath);
+          failed = true;
+          stack.pop();
+          return undefined;
+        }
+        text = loaded.source;
+      } else if (loader) {
+        const raw = loader.binary === true
+          ? fileBytes.toString("latin1")
+          : sourceTextFromBytes(fileBytes);
+        try {
+          const loaded = loader(path, raw);
+          text = loaded.moduleSource;
+          originRanges = loaded.sourceRanges;
+        } catch (error) {
+          diagnostics.error(
+            DiagnosticCode.CodegenError,
+            error instanceof Error ? error.message : String(error),
+          );
+          failed = true;
+          stack.pop();
+          return undefined;
+        }
+      } else if (extension === ".json") {
+        // `resolveJsonModule`: a JSON file imports as a module whose default
+        // export is the parsed value. JSON is a subset of expression syntax, so
+        // `export default <json>;` is always valid TypeScript.
+        text = `export default ${sourceTextFromBytes(fileBytes)};\n`;
+      } else {
+        text = sourceTextFromBytes(fileBytes);
+      }
+      const file = new SourceFile(path, text);
+      const parser = new Parser(file, diagnostics);
+      sourceFile = parser.parseSourceFile();
+      bindResult = bind(sourceFile);
     }
-    const file = new SourceFile(path, text);
-    const parser = new Parser(file, diagnostics);
-    const sourceFile = parser.parseSourceFile();
-    const bindResult = bind(sourceFile);
     const record: ModuleRecord = {
       path,
       text,

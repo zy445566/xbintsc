@@ -54,6 +54,8 @@ export interface CacheKeyInput {
 /** The toolchain inputs that change the linked output. */
 export interface CacheKeyToolchain {
   readonly clang: string;
+  /** Parsed `clang --version`; an in-place compiler upgrade changes the output. */
+  readonly version?: string;
   readonly sdkRoot?: string;
   readonly linkerArgs: readonly string[];
 }
@@ -70,6 +72,7 @@ export function buildCacheKey(input: CacheKeyInput): string {
     process.platform,
     input.arch,
     toolchain?.clang ?? "",
+    toolchain?.version ?? "",
     toolchain?.sdkRoot ?? "",
     [...(toolchain?.linkerArgs ?? [])].join(" "),
     registryFingerprint(input.registry),

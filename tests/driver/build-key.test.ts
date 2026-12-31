@@ -55,6 +55,9 @@ describe("buildCacheKey inputs", () => {
       buildCacheKey(input({ toolchain: { clang: "clang", sdkRoot: "/SDKs/MacOSX.sdk", linkerArgs: [] } })),
     ).not.toBe(base);
     expect(
+      buildCacheKey(input({ toolchain: { clang: "clang", version: "18.1.8", linkerArgs: [] } })),
+    ).not.toBe(base);
+    expect(
       buildCacheKey(input({ toolchain: { clang: "clang", linkerArgs: ["-fuse-ld=lld"] } })),
     ).not.toBe(base);
   });

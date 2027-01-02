@@ -313,16 +313,30 @@ static void xt_timer_invoke(xt_value callback, int32_t argc, xt_value *args) {
   xt_uncaught_exception(error);
 }
 
-/* Invoke every timer whose deadline has passed. Timers scheduled by a callback
- * (or by a microtask) are left for the next reactor iteration, so a recursive
- * `setTimeout(fn, 0)` cannot spin forever inside a single call. */
+/* Invoke every timer whose deadline has passed, earliest deadline first (ties
+ * broken by registration order). Walking the backing array instead would let a
+ * later-registered short timer lose to an earlier long timer when the reactor
+ * wakes late and both are overdue in the same batch. Timers scheduled by a
+ * callback (or by a microtask) are left for the next reactor iteration, so a
+ * recursive `setTimeout(fn, 0)` cannot spin forever inside a single call. */
 static void xt_timer_run_due(void) {
   xt_timer_compact();
   int64_t now = xt_loop_now_ms();
   uint32_t limit = xt_timer_count;
-  for (uint32_t i = 0; i < limit; i++) {
-    xt_timer *timer = &xt_timers[i];
-    if (!timer->active || timer->due_ms > now) continue;
+  while (1) {
+    uint32_t pick = limit;
+    for (uint32_t i = 0; i < limit; i++) {
+      xt_timer *candidate = &xt_timers[i];
+      if (!candidate->active || candidate->due_ms > now) continue;
+      if (pick == limit ||
+          candidate->due_ms < xt_timers[pick].due_ms ||
+          (candidate->due_ms == xt_timers[pick].due_ms &&
+           candidate->id < xt_timers[pick].id)) {
+        pick = i;
+      }
+    }
+    if (pick == limit) break;
+    xt_timer *timer = &xt_timers[pick];
     xt_value callback = timer->callback;
     int32_t argc = timer->argc;
     xt_value *args = timer->args;

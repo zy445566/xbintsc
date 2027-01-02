@@ -42,8 +42,8 @@
  *   -h, --help           Show this help.
  */
 
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { spawnSync, type SpawnSyncOptions } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "../src/driver/compiler.js";
@@ -143,8 +143,8 @@ function requireValue(argv: readonly string[], index: number, flag: string): str
   return value;
 }
 
-function run(command: string, args: readonly string[], options: SpawnSyncOptions = {}): CommandResult {
-  const result = spawnSync(command, [...args], { encoding: "utf8", maxBuffer: 512 * 1024 * 1024, ...options });
+function run(command: string, args: readonly string[]): CommandResult {
+  const result = spawnSync(command, [...args], { encoding: "utf8", maxBuffer: 512 * 1024 * 1024 });
   return {
     status: result.status ?? (result.error ? 1 : 0),
     stdout: result.stdout ?? "",
@@ -196,24 +196,78 @@ function collectProfiles(directory: string): string[] {
     .map((name) => join(directory, name));
 }
 
+interface MergeState {
+  readonly tool: string;
+  readonly scratch: string;
+  readonly skipped: string[];
+  nextId: number;
+  lastError: string;
+}
+
+/**
+ * Merge one group of profiles, dropping individual corrupt files. A test
+ * process killed mid-run (or a crashed instrumented binary) can leave a
+ * truncated `.profraw` behind; `llvm-profdata merge` rejects the whole batch
+ * when even one input is unreadable. Splitting a failed group isolates the bad
+ * profiles without paying for a separate validation of every good file.
+ */
+function mergeGroup(state: MergeState, inputs: readonly string[], output: string): boolean {
+  if (inputs.length === 0) return false;
+  const result = run(state.tool, ["merge", "-sparse", ...inputs, "-o", output]);
+  if (result.status === 0) return true;
+  state.lastError = (result.stderr || result.stdout).trim();
+  rmSync(output, { force: true });
+  if (inputs.length === 1) {
+    const skipped = inputs[0]!;
+    state.skipped.push(skipped);
+    console.warn(`coverage-runtime: skipping unreadable profile ${relative(root, skipped)}`);
+    return false;
+  }
+  const middle = Math.ceil(inputs.length / 2);
+  const left = join(state.scratch, `merge-${state.nextId++}.profdata`);
+  const right = join(state.scratch, `merge-${state.nextId++}.profdata`);
+  const haveLeft = mergeGroup(state, inputs.slice(0, middle), left);
+  const haveRight = mergeGroup(state, inputs.slice(middle), right);
+  if (haveLeft && haveRight) {
+    const merged = run(state.tool, ["merge", "-sparse", left, right, "-o", output]);
+    rmSync(left, { force: true });
+    rmSync(right, { force: true });
+    if (merged.status !== 0) fail(`llvm-profdata merge failed:\n${merged.stderr}`);
+    return true;
+  }
+  if (haveLeft) renameSync(left, output);
+  else rmSync(left, { force: true });
+  if (haveRight) renameSync(right, output);
+  else rmSync(right, { force: true });
+  return haveLeft || haveRight;
+}
+
 /** Merge profiles, chunking the input so a huge list cannot overflow argv. */
-function mergeProfiles(tool: string, inputs: readonly string[], output: string, scratch: string): void {
+export function mergeProfiles(tool: string, inputs: readonly string[], output: string, scratch: string): void {
+  const state: MergeState = { tool, scratch, skipped: [], nextId: 0, lastError: "" };
   const chunkSize = 128;
   if (inputs.length <= chunkSize) {
-    const result = run(tool, ["merge", "-sparse", ...inputs, "-o", output]);
-    if (result.status !== 0) fail(`llvm-profdata merge failed:\n${result.stderr}`);
-    return;
+    if (!mergeGroup(state, inputs, output)) {
+      fail(`llvm-profdata merge failed; no readable profile:\n${state.lastError}`);
+    }
+  } else {
+    const parts: string[] = [];
+    for (let index = 0; index < inputs.length; index += chunkSize) {
+      const part = join(scratch, `part-${parts.length}.profdata`);
+      if (mergeGroup(state, inputs.slice(index, index + chunkSize), part)) parts.push(part);
+    }
+    if (parts.length === 0) {
+      fail(`llvm-profdata merge failed; none of the ${inputs.length} profile(s) were readable:\n${state.lastError}`);
+    }
+    if (parts.length === 1) renameSync(parts[0]!, output);
+    else if (!mergeGroup(state, parts, output)) {
+      fail(`llvm-profdata merge failed; no readable profile:\n${state.lastError}`);
+    }
+    for (const part of parts) rmSync(part, { force: true });
   }
-  const parts: string[] = [];
-  for (let index = 0; index < inputs.length; index += chunkSize) {
-    const part = join(scratch, `part-${parts.length}.profdata`);
-    const result = run(tool, ["merge", "-sparse", ...inputs.slice(index, index + chunkSize), "-o", part]);
-    if (result.status !== 0) fail(`llvm-profdata merge failed:\n${result.stderr}`);
-    parts.push(part);
+  if (state.skipped.length > 0) {
+    console.warn(`coverage-runtime: skipped ${state.skipped.length} unreadable profile(s)`);
   }
-  const result = run(tool, ["merge", "-sparse", ...parts, "-o", output]);
-  if (result.status !== 0) fail(`llvm-profdata merge failed:\n${result.stderr}`);
-  for (const part of parts) rmSync(part, { force: true });
 }
 
 /**
@@ -335,4 +389,5 @@ function main(): void {
   }
 }
 
-main();
+/* Importable for tests without running the CLI as a side effect. */
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

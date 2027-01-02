@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -46,6 +46,12 @@ describe("FingerprintCache", () => {
     expect(reads).toBe(0);
 
     writeFileSync(file, "int two(void) { return 2; }");
+    /* Windows timestamps can have coarse granularity; a same-size rewrite in
+     * the same clock tick would otherwise keep the old stat stamp. Move the
+     * mtime forward explicitly so this tests cache invalidation, not clock
+     * resolution. */
+    const later = new Date(Date.now() + 10_000);
+    utimesSync(file, later, later);
     reads = 0;
     const updated = second.fingerprint("runtime:test", files, countingDigest);
     expect(reads).toBe(1);

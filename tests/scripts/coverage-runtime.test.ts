@@ -1,7 +1,7 @@
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { mergeProfiles } from "../../scripts/coverage-runtime.js";
 
 const directories: string[] = [];
@@ -18,27 +18,18 @@ function temporaryDirectory(): string {
 
 /** A stand-in llvm-profdata: profraw files whose contents start with "bad"
  * make a whole merge fail, like a truncated instrumentation profile. */
-function fakeProfdata(directory: string): string {
-  const script = join(directory, "llvm-profdata");
-  writeFileSync(
-    script,
-    [
-      "#!/usr/bin/env node",
-      "import { readFileSync, writeFileSync } from 'node:fs';",
-      "const args = process.argv.slice(2);",
-      "const outputIndex = args.indexOf('-o');",
-      "const output = args[outputIndex + 1];",
-      "const inputs = args.slice(1, outputIndex).filter((arg) => arg !== '-sparse');",
-      "const contents = inputs.map((file) => readFileSync(file, 'utf8'));",
-      "if (contents.some((text) => text.startsWith('bad'))) {",
-      "  process.stderr.write('invalid instrumentation profile data\\n');",
-      "  process.exit(1);",
-      "}",
-      "writeFileSync(output, contents.join(''));",
-    ].join("\n"),
-  );
-  chmodSync(script, 0o755);
-  return script;
+function fakeRunner() {
+  return (_command: string, args: readonly string[]) => {
+    const outputIndex = args.indexOf("-o");
+    const output = args[outputIndex + 1]!;
+    const inputs = args.slice(1, outputIndex).filter((arg) => arg !== "-sparse");
+    const contents = inputs.map((file) => readFileSync(file, "utf8"));
+    if (contents.some((text) => text.startsWith("bad"))) {
+      return { status: 1, stdout: "", stderr: "invalid instrumentation profile data\n" };
+    }
+    writeFileSync(output, contents.join(""));
+    return { status: 0, stdout: "", stderr: "" };
+  };
 }
 
 describe("mergeProfiles", () => {
@@ -50,14 +41,13 @@ describe("mergeProfiles", () => {
       return file;
     });
     const output = join(directory, "runtime.profdata");
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      mergeProfiles(fakeProfdata(directory), inputs, output, directory);
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining("skipping unreadable profile"));
-    } finally {
-      warn.mockRestore();
-    }
+    const warnings: string[] = [];
+    mergeProfiles("llvm-profdata", inputs, output, directory, {
+      run: fakeRunner(),
+      warn: (message) => warnings.push(message),
+    });
     expect(readFileSync(output, "utf8")).toBe("onetwo");
+    expect(warnings.some((message) => message.includes("skipping unreadable profile"))).toBe(true);
   });
 
   it("handles more than one chunk", () => {
@@ -68,7 +58,7 @@ describe("mergeProfiles", () => {
       return file;
     });
     const output = join(directory, "runtime.profdata");
-    mergeProfiles(fakeProfdata(directory), inputs, output, directory);
+    mergeProfiles("llvm-profdata", inputs, output, directory, { run: fakeRunner(), warn: () => {} });
     expect(readFileSync(output, "utf8")).toContain("x129");
     expect(existsSync(output)).toBe(true);
   });

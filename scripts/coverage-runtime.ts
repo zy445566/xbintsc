@@ -68,10 +68,17 @@ interface Options {
   testArgs: string[];
 }
 
-interface CommandResult {
+export interface CommandResult {
   status: number;
   stdout: string;
   stderr: string;
+}
+
+export interface MergeProfilesOptions {
+  /** Override the process runner (used by tests). */
+  readonly run?: (command: string, args: readonly string[]) => CommandResult;
+  /** Override where skipped-profile warnings go (used by tests). */
+  readonly warn?: (message: string) => void;
 }
 
 function fail(message: string): never {
@@ -200,6 +207,8 @@ interface MergeState {
   readonly tool: string;
   readonly scratch: string;
   readonly skipped: string[];
+  readonly run: (command: string, args: readonly string[]) => CommandResult;
+  readonly warn: (message: string) => void;
   nextId: number;
   lastError: string;
 }
@@ -213,14 +222,14 @@ interface MergeState {
  */
 function mergeGroup(state: MergeState, inputs: readonly string[], output: string): boolean {
   if (inputs.length === 0) return false;
-  const result = run(state.tool, ["merge", "-sparse", ...inputs, "-o", output]);
+  const result = state.run(state.tool, ["merge", "-sparse", ...inputs, "-o", output]);
   if (result.status === 0) return true;
   state.lastError = (result.stderr || result.stdout).trim();
   rmSync(output, { force: true });
   if (inputs.length === 1) {
     const skipped = inputs[0]!;
     state.skipped.push(skipped);
-    console.warn(`coverage-runtime: skipping unreadable profile ${relative(root, skipped)}`);
+    state.warn(`coverage-runtime: skipping unreadable profile ${relative(root, skipped)}`);
     return false;
   }
   const middle = Math.ceil(inputs.length / 2);
@@ -229,7 +238,7 @@ function mergeGroup(state: MergeState, inputs: readonly string[], output: string
   const haveLeft = mergeGroup(state, inputs.slice(0, middle), left);
   const haveRight = mergeGroup(state, inputs.slice(middle), right);
   if (haveLeft && haveRight) {
-    const merged = run(state.tool, ["merge", "-sparse", left, right, "-o", output]);
+    const merged = state.run(state.tool, ["merge", "-sparse", left, right, "-o", output]);
     rmSync(left, { force: true });
     rmSync(right, { force: true });
     if (merged.status !== 0) fail(`llvm-profdata merge failed:\n${merged.stderr}`);
@@ -243,8 +252,22 @@ function mergeGroup(state: MergeState, inputs: readonly string[], output: string
 }
 
 /** Merge profiles, chunking the input so a huge list cannot overflow argv. */
-export function mergeProfiles(tool: string, inputs: readonly string[], output: string, scratch: string): void {
-  const state: MergeState = { tool, scratch, skipped: [], nextId: 0, lastError: "" };
+export function mergeProfiles(
+  tool: string,
+  inputs: readonly string[],
+  output: string,
+  scratch: string,
+  options: MergeProfilesOptions = {},
+): void {
+  const state: MergeState = {
+    tool,
+    scratch,
+    skipped: [],
+    run: options.run ?? run,
+    warn: options.warn ?? ((message) => console.warn(message)),
+    nextId: 0,
+    lastError: "",
+  };
   const chunkSize = 128;
   if (inputs.length <= chunkSize) {
     if (!mergeGroup(state, inputs, output)) {

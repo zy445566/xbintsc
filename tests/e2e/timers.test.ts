@@ -33,6 +33,21 @@ setTimeout(() => console.log(order.join(",")), 20);`,
     expect(runProgram(source)).toBe("done");
   });
 
+  it("runs overdue timers by deadline order, not registration order", () => {
+    // Both timers are already overdue when the first reactor turn runs; the
+    // earlier deadline must still fire first even though it was registered
+    // second.
+    const source = `
+      const order: string[] = [];
+      setTimeout(() => order.push("slow"), 10);
+      setTimeout(() => order.push("fast"), 1);
+      const start = Date.now();
+      while (Date.now() - start < 50) {}
+      setTimeout(() => console.log(order.join(",")), 1);
+    `;
+    expect(runProgram(source)).toBe("fast,slow");
+  });
+
   it("does not keep the process alive for an unref'd timer", () => {
     const source = `
       setTimeout(() => console.log("fired"), 50).unref();

@@ -58,6 +58,17 @@ describe("downloadTarball", () => {
     expect(readFileSync(destination, "utf8")).toBe("release");
   });
 
+  it("retries a transient DNS failure", () => {
+    const destination = join(temporaryDirectory(), "brotli.tar.xz");
+    respond(6);
+    respond(0, "release");
+
+    downloadTarball(destination, "https://example.invalid/brotli.tar.xz", "Brotli", { retryDelayMs: 0 });
+
+    expect(spawn).toHaveBeenCalledTimes(2);
+    expect(readFileSync(destination, "utf8")).toBe("release");
+  });
+
   it("fails fast on a status a retry cannot fix", () => {
     const destination = join(temporaryDirectory(), "ffmpeg.tar.xz");
     respond(22); // curl: the server answered 404

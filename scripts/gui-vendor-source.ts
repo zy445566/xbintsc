@@ -15,11 +15,12 @@
 
 import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { downloadTarball } from "./fetch-tarball.js";
 
 export interface VendorFetchContext {
   /** Root `vendor/` directory, created on demand. */
   readonly vendorDir: string;
-  /** Run a command (curl/tar), failing the build on a non-zero exit. */
+  /** Run a command (tar), failing the build on a non-zero exit. */
   run(command: string, args: readonly string[]): void;
   /** Abort the build with a one-line message. */
   fail(message: string): never;
@@ -40,14 +41,18 @@ export function ensureTarballSource(
   /* Keep the URL's compression suffix: `tar -xf` sniffs the format anyway, but a
    * misleading name makes a failed extraction harder to diagnose. */
   const tarball = join(vendorDir, `${name}${url.endsWith(".tar.gz") ? ".tar.gz" : ".tar.xz"}`);
-  console.log(`xbintsc: fetching ${name} from ${url}`);
   mkdirSync(vendorDir, { recursive: true });
-  run("curl", ["-sL", "--fail", "-o", tarball, url]);
-  run("tar", ["-xf", tarball, "-C", vendorDir]);
-  const extracted = join(vendorDir, extractedName);
-  if (!existsSync(extracted)) fail(`expected ${extractedName} after extracting ${name}`);
-  rmSync(destination, { recursive: true, force: true });
-  renameSync(extracted, destination);
-  rmSync(tarball, { force: true });
+  /* Use the shared downloader: it retries the transient DNS/TLS failures the
+   * release hosts produce and only renames a completed `.part` file. */
+  downloadTarball(tarball, url, name);
+  try {
+    run("tar", ["-xf", tarball, "-C", vendorDir]);
+    const extracted = join(vendorDir, extractedName);
+    if (!existsSync(extracted)) fail(`expected ${extractedName} after extracting ${name}`);
+    rmSync(destination, { recursive: true, force: true });
+    renameSync(extracted, destination);
+  } finally {
+    rmSync(tarball, { force: true });
+  }
   return destination;
 }
